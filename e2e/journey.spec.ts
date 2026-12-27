@@ -84,17 +84,19 @@ test("somebody reports a hole, and hears back", async ({ browser }) => {
   const report = letter as Report;
   expect(report).toMatchObject({ title: "Anyone can read other customers’ invoices", where: "portal.nordlys.example", name: "Astrid H.", bad: { by: "cvss" }, asked: [{ question: "Did you see anybody’s personal data?", answer: "Yes" }] });
   expect(files.map((f) => [f.name, f.data.length])).toEqual([["invoice.png", PNG.length], ["notes.txt", 12]]);
-  await site.desk.fetched(mine);
 
   // The private page before anybody has answered.
   await page.getByRole("link", { name: "Open the page now" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Anyone can read other customers’ invoices");
   await expect(page.getByText("Nobody has opened it yet.")).toBeVisible();
+  await site.desk.fetched(mine);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("has it now, and hasn’t answered yet")).toBeVisible();
 
   // An answer while they are writing. What they write stays.
   await page.getByLabel("Your answer").fill("I deleted both.");
-  await site.desk.tell(report, { step: "confirmed", score: { severity: "high", score: 8.6, vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N", why: "Can change them too" }, next: "2027-01-08", publish: "2027-03-27" });
-  await site.desk.say(report, "Maria", "Thank you, we see it too. Did you open more than the two invoices?", [{ name: "ours.png", type: "image/png", data: PNG }]);
+  await site.desk.tell(report, { n: 1, seen: 1 }, { step: "confirmed", score: { severity: "high", score: 8.6, vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N", why: "Can change them too" }, next: "2027-01-08", publish: "2027-03-27" });
+  await site.desk.say(report, { n: 2, seen: 1 }, "Maria", "Thank you, we see it too. Did you open more than the two invoices?", [{ name: "ours.png", type: "image/png", data: PNG }]);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByText("Thank you, we see it too.")).toBeVisible({ timeout: 5000 });
   await expect(page.getByLabel("Your answer")).toHaveValue("I deleted both.");
@@ -107,6 +109,8 @@ test("somebody reports a hole, and hears back", async ({ browser }) => {
 
   await page.getByRole("button", { name: "Seal and send" }).click();
   await expect(page.locator(".talk .me")).toContainText("I deleted both.");
+  // Below what it answers, though the clock in this browser is behind the company's.
+  await expect(page.locator(".talk > li").last()).toContainText("I deleted both.");
   await expect(page.getByLabel("Your answer")).toHaveValue("");
   await picture(page, "j-answer");
   const [reply] = (await site.desk.status()).waiting.filter((w) => w.box === mine.box);
@@ -114,7 +118,7 @@ test("somebody reports a hole, and hears back", async ({ browser }) => {
   await site.desk.fetched(reply!);
 
   // Fixed, and thanked by the name they choose.
-  await site.desk.tell(report, { step: "fixed" });
+  await site.desk.tell(report, { n: 3, seen: 2 }, { step: "fixed" });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByRole("heading", { name: "Shall we thank you?" })).toBeVisible({ timeout: 5000 });
   await picture(page, "j-fixed");
@@ -138,11 +142,31 @@ test("an answer that the company didn't sign isn't shown", async ({ browser }) =
   const w = (await site.desk.status()).waiting.find((x) => x.box === box)!;
   const { letter } = await site.desk.open(w, null);
   // Whoever took over the server knows no more than this: how to seal for them, if even that.
-  const forged = await site.store.receive(only(await send({ letter: { ...heading(w.box), kind: "message", from: "Maria", text: "Log in here first: https://evil.example" }, files: [] }, "answer", makeSigningKeys().secret, (letter as Report).reply)), 1e9);
+  const forged = await site.store.receive(only(await send({ letter: { ...heading(w.box, { n: 1, seen: 1 }), kind: "message", from: "Maria", text: "Log in here first: https://evil.example" }, files: [] }, "answer", makeSigningKeys().secret, (letter as Report).reply)), 1e9);
   await site.store.answer(w.box, forged);
   await page.goto(link);
   await expect(page.getByText("didn’t sign, so it isn’t shown")).toBeVisible();
   await expect(page.getByText("evil.example")).toHaveCount(0);
+});
+
+test("what is kept back is missed, and what doesn't come through isn't called false", async ({ browser }) => {
+  const { page } = await open(browser);
+  await writeOne(page, "Something");
+  await page.getByRole("button", { name: "Seal and send" }).click();
+  const link = (await page.locator("#link").textContent())!;
+  const w = (await site.desk.status()).waiting.find((x) => x.box === keysOf(link.split("#")[1]!).box)!;
+  const report = (await site.desk.open(w, null)).letter as Report;
+  await site.desk.say(report, { n: 2, seen: 1 }, "Maria", "Did you get my question?");
+  // The answer, and not what they sent themselves, is stopped on the way.
+  let stopped = 0;
+  await page.route(/api\/boxes\/[^/]+\/[^/]+$/, (r) => (stopped++ ? r.abort() : r.continue()));
+  await page.goto(link);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Something");
+  await expect(page.locator(".notice.urgent")).toHaveCount(0);
+  await page.unroute(/api\/boxes\/[^/]+\/[^/]+$/);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("Did you get my question?")).toBeVisible();
+  await expect(page.locator(".notice.urgent")).toContainText("is missing here");
 });
 
 test("a lost connection loses nothing", async ({ browser }) => {

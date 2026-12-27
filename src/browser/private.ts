@@ -1,7 +1,7 @@
 // The page where somebody reads the answers. The key is in the address, after the #, and stays in
 // the browser: the server gives out envelopes, and they are opened here.
 import { readVector, scoreOf, severityOf } from "../shared/cvss.ts";
-import { type Attached, type Copy, handOf, heading, type Message, readAnswer, readCopy, type Severity, type State } from "../shared/letters.ts";
+import { type Attached, type Copy, handOf, heading, inOrder, type Message, missing, type Place, readAnswer, readCopy, type Severity, type State } from "../shared/letters.ts";
 import { type Keys, keysOf, readSecret } from "../shared/secret.ts";
 import { dayText } from "../shared/words.ts";
 import { $, el, facts, fill, icon, rich, save, sizeText, words } from "./dom.ts";
@@ -19,7 +19,9 @@ interface Shown {
   dropped: string | null;
   envelopes: { id: string; mine: boolean; at: string; size: number }[];
 }
-type Entry = { at: string } & ({ by: "me"; copy: Copy } | { by: "them"; letter: Message | State; files: Attached[] } | { by: "nobody" });
+type Read = { by: "me"; letter: Copy["letter"]; copy: Copy } | { by: "them"; letter: Message | State; files: Attached[] };
+/** What nobody signed only says that there is something wrong. */
+type Entry = Read | { by: "nobody" };
 
 /** What has been opened already doesn't have to be opened again. */
 const opened = new Map<string, Entry>();
@@ -27,6 +29,9 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 /** What somebody is writing. It stays when something new comes in the meantime. */
 let writing: HTMLElement | null = null;
 let thanking: HTMLElement | null = null;
+let shown = "";
+/** Which letter the next one from here is. */
+let place: Place = { n: 2, seen: 0 };
 
 async function start(): Promise<void> {
   clearTimeout(timer);
@@ -39,39 +44,51 @@ async function start(): Promise<void> {
 }
 
 async function refresh(keys: Keys): Promise<void> {
-  const ask = (path = "") => fetch(`/api/boxes/${keys.box}${path}`, { headers: { door: keys.door }, cache: "no-store" });
+  const ask = (path = "") => fetch(`/api/boxes/${keys.box}${path}`, { headers: { authorization: `Door ${keys.door}` }, cache: "no-store" });
   const answer = await ask().catch(() => null);
   if (answer?.status === 404) return lost(words.lostGone);
   if (!answer?.ok) {
-    if (!opened.size) root.replaceChildren(el("div", { class: "narrow" }, el("h1", {}, words.readTitle), el("p", { class: "lead" }, words.offlineRead), el("button", { class: "button", type: "button", onclick: () => void start() }, words.lostTry)));
+    if (!opened.size) return offline();
+    timer = setTimeout(() => void refresh(keys), 60_000);
     return;
   }
   const box = (await answer.json()) as Shown;
   const fresh = box.envelopes.filter((e) => !opened.has(e.id));
   // Which key the company had when somebody first wrote is in their own first copy.
   const hand = handOf(keys.hand);
-  const load = async (id: string) => new Uint8Array(await (await ask(`/${id}`)).arrayBuffer());
-  for (const e of fresh.filter((x) => x.mine)) {
-    try {
-      opened.set(e.id, { at: e.at, by: "me", copy: await readCopy(await load(e.id), keys.box, keys.identity, hand) });
-    } catch {
-      opened.set(e.id, { at: e.at, by: "nobody" });
-    }
-  }
+  // One that didn't come through isn't a false one: it is asked for again the next time.
+  const load = async (id: string) => {
+    const res = await ask(`/${id}`).catch(() => null);
+    return res?.ok ? res.arrayBuffer().then((b) => new Uint8Array(b), () => null) : null;
+  };
+  const read = async (e: Shown["envelopes"][number], how: (sealed: Uint8Array) => Promise<Entry>) => {
+    const sealed = await load(e.id);
+    if (sealed) opened.set(e.id, await how(sealed).catch((): Entry => ({ by: "nobody" })));
+  };
+  for (const e of fresh.filter((x) => x.mine))
+    await read(e, async (sealed) => {
+      const copy = await readCopy(sealed, keys.box, keys.identity, hand);
+      return { by: "me", letter: copy.letter, copy };
+    });
   const owner = [...opened.values()].find((x) => x.by === "me")?.copy.owner ?? facts.owner;
-  await Promise.all(
-    fresh.filter((x) => !x.mine).map(async (e) => {
-      try {
-        const { letter, files } = await readAnswer(await load(e.id), keys.box, keys.identity, owner);
-        opened.set(e.id, { at: e.at, by: "them", letter, files });
-      } catch {
-        opened.set(e.id, { at: e.at, by: "nobody" });
-      }
-    }),
-  );
-  if (fresh.length || !root.querySelector("h1")) draw(keys, box, owner);
+  const theirs = fresh.filter((x) => !x.mine);
+  // A few at a time: the server doesn't give out more at once.
+  while (theirs.length)
+    await Promise.all(
+      theirs.splice(0, 5).map((e) =>
+        read(e, async (sealed) => {
+          const { letter, files } = await readAnswer(sealed, keys.box, keys.identity, owner);
+          return { by: "them", letter, files };
+        }),
+      ),
+    );
+  const [come, state] = [fresh.some((e) => opened.has(e.id)), JSON.stringify([box.waiting, box.dropped])];
+  if (come || state !== shown || !root.querySelector("h1")) draw(keys, box, owner, fresh.every((e) => opened.has(e.id)));
+  shown = state;
   timer = setTimeout(() => void refresh(keys), 60_000);
 }
+
+const offline = () => root.replaceChildren(el("div", { class: "narrow" }, el("h1", {}, words.readTitle), el("p", { class: "lead" }, words.offlineRead), el("button", { class: "button", type: "button", onclick: () => void start() }, words.lostTry)));
 
 function lost(why: string): void {
   const input = el("textarea", { rows: 3, "aria-label": words.lostPaste, spellcheck: "false", autocomplete: "off" });
@@ -112,40 +129,42 @@ function attached(files: Attached[]): Node[] {
   return [...pictures, ...(links.length ? [el("ul", { class: "files" }, ...links)] : [])];
 }
 
-function draw(keys: Keys, box: Shown, owner: string): void {
-  // The server says when something came. A letter that it shows twice is still one letter.
-  const seen = new Set<string>();
-  const entries = [...opened.values()].toSorted((a, b) => a.at.localeCompare(b.at)).filter((e) => {
-    if (e.by === "nobody") return true;
-    const { id } = e.by === "me" ? e.copy.letter : e.letter;
-    return !seen.has(id) && seen.add(id);
-  });
-  const first = entries.find((e) => e.by === "me" && e.copy.letter.kind === "report");
-  if (first?.by !== "me") return lost(words.lostGone);
-  const report = first.copy.letter as Report;
-  const states = entries.flatMap((e) => (e.by === "them" && e.letter.kind === "state" ? [e.letter] : [])).toSorted((a, b) => a.at.localeCompare(b.at));
+/** `all`: everything that is there has come through. */
+function draw(keys: Keys, box: Shown, owner: string, all: boolean): void {
+  // A letter that the server shows twice is still one letter.
+  const once = [...new Map([...opened.values()].flatMap((e) => (e.by === "nobody" ? [] : [[e.letter.id, e] as const]))).values()];
+  const from = (who: Read["by"]) => once.filter((e) => e.by === who);
+  const forged = [...opened.values()].some((e) => e.by === "nobody");
+  const entries = inOrder(from("me"), from("them"));
+  const first = entries.find((e) => e.letter.kind === "report");
+  if (first?.by !== "me") return all ? lost(words.lostGone) : offline();
+  const report = first.letter as Report;
+  const states = entries.flatMap((e) => (e.letter.kind === "state" ? [e.letter] : []));
   const now = states.reduce<Partial<State>>((all, s) => ({ ...all, ...Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) }), {});
-  const credit = entries.flatMap((e) => (e.by === "me" && e.copy.letter.kind === "credit" ? [e.copy.letter] : [])).at(-1);
+  const credit = entries.some((e) => e.letter.kind === "credit");
 
   const path = now.step === "closed" ? (["received", "read", "closed"] as const) : (["received", "read", "confirmed", "fixed"] as const);
   const at = now.step ? path.indexOf(now.step as never) : 0;
   const steps = el("ol", { class: "steps" }, ...path.map((s, i) => el("li", { class: i <= at && "done", "aria-current": i === at && "step" }, words.steps[s])));
 
   const talk = entries.flatMap((e): Node[] => {
-    if (e.by === "nobody") return [el("li", { class: "notice urgent" }, fill(words.forged, { name: facts.name }))];
     if (e.by === "them" && e.letter.kind === "state") {
       const { step, score, reason } = e.letter;
       const facts = [step && words.nowStep[step], score && fill(words.nowScore, { score: scoreText(score) })].filter(Boolean).join(". ");
       return [...(facts ? [el("li", { class: "fact" }, facts)] : []), ...(reason ? [el("li", {}, el("div", { class: "said" }, reason))] : [])];
     }
-    if (e.by === "them" && e.letter.kind === "message") return [el("li", {}, el("small", {}, [e.letter.from, facts.name, date(e.at)].filter(Boolean).join(", ")), el("div", { class: "said" }, e.letter.text), ...attached(e.files))];
+    if (e.by === "them" && e.letter.kind === "message") return [el("li", {}, el("small", {}, [e.letter.from, facts.name, date(e.letter.at)].filter(Boolean).join(", ")), el("div", { class: "said" }, e.letter.text), ...attached(e.files))];
     if (e.by !== "me") return [];
     const { letter, files } = e.copy;
     const names = files.length > 0 && el("ul", { class: "files" }, ...files.map((f) => el("li", {}, el("b", {}, f.name), el("small", {}, sizeText(f.size)))));
     if (letter.kind === "credit") return [el("li", { class: "fact" }, letter.name ? fill(words.creditDone, { name: letter.name }) : words.creditDoneNo)];
-    return letter.kind === "message" ? [el("li", { class: "me" }, el("small", {}, `${words.you}, ${date(e.at)}`), el("div", { class: "said" }, letter.text), names)] : [];
+    return letter.kind === "message" ? [el("li", { class: "me" }, el("small", {}, `${words.you}, ${date(e.letter.at)}`), el("div", { class: "said" }, letter.text), names)] : [];
   });
 
+  const theirNumbers = from("them").map((e) => e.letter.n);
+  // What they had read when they wrote the last time was there once.
+  const gone = all && !forged && missing(theirNumbers, Math.max(...from("me").map((e) => e.letter.seen))).length > 0;
+  place = { n: Math.max(...from("me").map((e) => e.letter.n)) + 1, seen: Math.max(0, ...theirNumbers) };
   const theirs = now.score ? { severity: now.score.severity, score: now.score.score ?? null } : null;
   const mine = rating(report.bad);
   const rated = (r: Rating, title: string, why: string) => el("li", {}, el("b", {}, r.score === null ? "" : number(r.score)), el("span", {}, title, !!why && el("small", {}, why)), r.severity ? severityTag(r.severity) : "");
@@ -167,7 +186,8 @@ function draw(keys: Keys, box: Shown, owner: string): void {
         el("h1", {}, report.title),
         steps,
         !!box.dropped && el("p", { class: "notice known" }, fill(words.dropped, { name: facts.name, date: date(box.dropped) })),
-        talk.length ? el("ul", { class: "talk" }, ...talk) : !box.dropped && el("p", { class: "soft" }, words.unread),
+        (forged || gone) && el("p", { class: "notice urgent" }, fill(forged ? words.forged : words.missing, { name: facts.name })),
+        talk.length ? el("ul", { class: "talk" }, ...talk) : !box.dropped && el("p", { class: "soft" }, box.waiting ? words.unread : fill(words.fetched, { name: facts.name })),
         now.step === "fixed" && !credit && (thanking ??= thanks(keys, report, owner)),
         (writing ??= answer(keys, owner)),
       ),
@@ -183,19 +203,17 @@ function whole(r: Report, files: Copy["files"]): HTMLElement {
 }
 
 /** The whole conversation, for somebody's own folder. */
-function asText(box: Shown, entries: Entry[]): string {
+function asText(box: Shown, entries: Read[]): string {
   const line = "\n\n";
   return entries
     .map((e) => {
-      if (e.by === "nobody") return "";
-      const head = `${e.at.slice(0, 16).replace("T", " ")} UTC, ${e.by === "me" ? words.you : facts.name}`;
-      const l = e.by === "me" ? e.copy.letter : e.letter;
+      const l = e.letter;
+      const head = `${l.at.slice(0, 16).replace("T", " ")} UTC, ${e.by === "me" ? words.you : facts.name}`;
       if (l.kind === "report") return [`${box.number}: ${l.title}`, head, l.where, l.how, ...l.asked.map((a) => `${a.question}\n${a.answer}`), l.bad.by === "cvss" ? l.bad.vector : l.bad.by === "word" ? words.severity[l.bad.severity] : ""].filter(Boolean).join(line);
       if (l.kind === "message") return [head, l.text].join("\n");
       if (l.kind === "state") return [head, [l.step && words.nowStep[l.step], l.score && fill(words.nowScore, { score: scoreText(l.score) }), l.score?.vector, l.reason].filter(Boolean).join("\n")].join("\n");
       return [head, l.name ? fill(words.creditDone, { name: l.name }) : words.creditDoneNo].join("\n");
     })
-    .filter(Boolean)
     .join(`${line}--${line}`);
 }
 
@@ -235,7 +253,7 @@ function answer(keys: Keys, owner: string): HTMLElement {
       input.focus();
       return;
     }
-    if (files.check()) await reply(keys, { ...heading(keys.box), kind: "message", from: "", text: input.value.trim() }, await files.read(), owner, button, status);
+    if (files.check()) await reply(keys, { ...heading(keys.box, place), kind: "message", from: "", text: input.value.trim() }, await files.read(), owner, button, status);
   });
   return box;
 }
@@ -249,7 +267,7 @@ function thanks(keys: Keys, report: Report, owner: string): HTMLElement {
   const say = (who: string | null, button: HTMLButtonElement) => {
     const to = link.value.trim();
     if (who !== null && (!who || (to && !/^https:\/\/\S+\.\S+$/.test(to)))) return (who ? link : name).focus();
-    void reply(keys, { ...heading(keys.box), kind: "credit", name: who, link: who ? to : "" }, [], owner, button, status);
+    void reply(keys, { ...heading(keys.box, place), kind: "credit", name: who, link: who ? to : "" }, [], owner, button, status);
   };
   const yes = el("button", { type: "button", class: "button small", onclick: () => say(name.value.trim(), yes) }, words.creditSave);
   const no = el("button", { type: "button", class: "button second small", onclick: () => say(null, no) }, words.creditNo);

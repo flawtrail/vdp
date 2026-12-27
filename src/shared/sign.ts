@@ -38,7 +38,7 @@ export const ownerOfSecret = (secret: string): string => ownerOf(decode(secret.t
 
 /** What a signature is for. It is signed too, so one for an answer is no good for a page. */
 export type Purpose = "page" | "desk" | "report" | "reply" | "copy" | "answer";
-const message = (purpose: Purpose, about: string, content: Uint8Array) => join(utf8(`flawtrail-vdp/1 ${purpose}\0${about}\0`), content);
+export const message = (purpose: Purpose, about: string, content: Uint8Array) => join(utf8(`flawtrail-vdp/1 ${purpose}\0${about}\0`), content);
 
 export const SIGNATURE_BYTES = 64;
 export const sign = (secret: string, purpose: Purpose, about: string, content: Uint8Array): Uint8Array => ed25519.sign(message(purpose, about, content), decode(secret.trim(), SECRET));

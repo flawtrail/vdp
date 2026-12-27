@@ -252,5 +252,5 @@ export const tabIcon = (page: Page): Html => html`<svg xmlns="http://www.w3.org/
 /** RFC 9116. It has to say when it runs out, and it is made again long before. */
 export function securityTxt(page: Page, now: Date): string {
   const expires = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 4, 1));
-  return [`Contact: ${page.address}/report`, ...(page.contact.email ? [`Contact: mailto:${page.contact.email}`] : []), `Expires: ${expires.toISOString().replace(".000", "")}`, `Encryption: ${page.address}/key.txt`, `Policy: ${page.address}/rules`, `Preferred-Languages: ${page.languages.join(", ")}`, `Canonical: ${page.address}/.well-known/security.txt`, ""].join("\n");
+  return [`Contact: ${page.address}/report`, ...(page.contact.email ? [`Contact: mailto:${page.contact.email}`] : []), ...(page.contact.phone ? [`Contact: tel:${page.contact.phone.replace(/[^\d+]/g, "")}`] : []), `Expires: ${expires.toISOString().replace(".000", "")}`, `Encryption: ${page.address}/key.txt`, `Policy: ${page.address}/rules`, `Preferred-Languages: ${page.languages.join(", ")}`, `Canonical: ${page.address}/.well-known/security.txt`, ""].join("\n");
 }

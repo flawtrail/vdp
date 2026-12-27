@@ -7,25 +7,31 @@ import { hash, same } from "../shared/bytes.ts";
 import { today } from "../shared/dates.ts";
 import { Doorkeeper, type Status } from "../shared/desk.ts";
 import { looksSealed } from "../shared/seal.ts";
-import { isBox } from "../shared/secret.ts";
+import { boxOf, isBox } from "../shared/secret.ts";
 import type { Locale } from "../shared/words.ts";
 import type { Built } from "./built.ts";
 import type { Config } from "./config.ts";
 import type { Html } from "./html.ts";
-import { addressOf, Counter, Tasks } from "./limits.ts";
+import { addressOf, Counter, each, type From, hardness, Inside, quickly, Tasks } from "./limits.ts";
 import * as pages from "./pages.ts";
 import { isClosed } from "./promises.ts";
 import type { Sites } from "./site.ts";
-import { Full, type Store } from "./store.ts";
+import { type Arrived, Full, type Store } from "./store.ts";
 
 const MB = 1024 * 1024;
 /** The reporter's own copy has no files in it, so it is never large. */
-const OWN = 2 * MB;
+const OWN = MB;
 /** What the company sends: a page with its pictures, and answers with files. */
 const PAGE = 10 * MB;
 const ANSWER = 210 * MB;
 /** So much of an envelope shows whether it is one. */
 const START = 300;
+/** A new report isn't taken into the last tenth of the room, so that those who have written can go on. */
+const ROOM = 0.9;
+/** Bytes that have to come in a minute. Somebody on a train manages that. */
+const SLOWEST = 60_000;
+/** How long a page is kept before it is made again. */
+const KEPT_MS = 10_000;
 
 interface Parts {
   config: Config;
@@ -49,6 +55,8 @@ class Refused extends Error {
   }
 }
 
+const unsealed = () => new Refused(400, "sealed", "Only sealed envelopes are taken here.");
+
 /**
  * The browser runs only what comes from here, and asks nobody else for anything. So neither a
  * mistake of ours nor a style sheet of the company's can send what somebody writes to others.
@@ -64,9 +72,20 @@ const SAFE = {
 };
 
 export function makeApp({ config, store, sites, built, locales, version, log, now = () => new Date() }: Parts): Server {
-  const door = new Doorkeeper(config.owner, config.address);
-  const tasks = new Tasks(config.limits.work);
-  const counter = new Counter(config.limits);
+  const door = new Doorkeeper(config.owner, config.address, quickly);
+  const tasks = new Tasks();
+  const counter = new Counter();
+  const inside = new Inside();
+  const room = config.limits.disk * MB;
+  let told = 0;
+  /** In the log once an hour, however many try. */
+  function full(): Refused {
+    if (Date.now() - told > 3_600_000) {
+      told = Date.now();
+      log(`The letterbox is full: ${config.limits.disk} MB. Fetch what is waiting, or raise LIMIT_DISK_MB.`);
+    }
+    return new Refused(507, "full", "The letterbox is full.");
+  }
   const names = Object.fromEntries([...locales].map(([l, w]) => [l, w.language]));
   const secure = config.address.startsWith("https:");
 
@@ -77,7 +96,10 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
   }
   const json = (res: ServerResponse, value: unknown, status = 200) => send(res, status, "application/json", JSON.stringify(value));
   /** An envelope can be large, so it goes from the disk to them without lying in the memory. */
-  async function hand(res: ServerResponse, found: { path: string; size: number }): Promise<void> {
+  async function hand(req: IncomingMessage, res: ServerResponse, found: { path: string; size: number }): Promise<void> {
+    const leave = inside.enter([["reading", 300], ...each("reading", addressOf(req, config.proxies), 8)]);
+    if (!leave) throw new Refused(429, "limit", "Wait until the others have come.");
+    res.once("close", leave);
     const file = await open(found.path);
     res.writeHead(200, { ...SAFE, "cache-control": "no-store", "content-type": "application/octet-stream", "content-length": found.size });
     await pipeline(file.createReadStream(), res).catch(() => res.destroy());
@@ -91,7 +113,17 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
     if (length > most) throw new Refused(413, "size", `That is more than ${Math.floor(most / MB)} MB.`);
   }
   /** Without closing the connection when we stop reading, so that they hear why. */
-  const partsOf = (req: IncomingMessage) => req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>;
+  async function* partsOf(req: IncomingMessage): AsyncGenerator<Buffer> {
+    let [since, got] = [Date.now(), 0];
+    for await (const part of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+      got += part.length;
+      if (Date.now() - since > 60_000) {
+        if (got < SLOWEST) throw new Refused(408, "slow", "The connection is too slow.");
+        [since, got] = [Date.now(), 0];
+      }
+      yield part;
+    }
+  }
   /** Puts an envelope on the disk, after a look at how it begins. */
   async function receive(parts: AsyncIterable<Buffer>) {
     async function* sealed(): AsyncGenerator<Buffer> {
@@ -100,93 +132,115 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
         if (start) {
           start = Buffer.concat([start, part]);
           if (start.length < START) continue;
-          if (!looksSealed(start)) throw new Refused(400, "sealed", "Only sealed envelopes are taken here.");
+          if (!looksSealed(start)) throw unsealed();
           yield start;
           start = null;
         } else yield part;
       }
-      if (start) throw new Refused(400, "sealed", "Only sealed envelopes are taken here.");
+      if (start) throw unsealed();
     }
-    return store.receive(sealed(), config.limits.disk * MB).catch((e: unknown) => {
-      if (!(e instanceof Full)) throw e;
-      log(`The letterbox is full: ${config.limits.disk} MB. Fetch what is waiting, or raise LIMIT_DISK_MB.`);
-      throw new Refused(507, "full", "The letterbox is full.");
+    return store.receive(sealed(), room).catch((e: unknown) => {
+      throw e instanceof Full ? full() : e;
     });
   }
   /** Two envelopes in one body: how long the first is, the reporter's own copy, and the company's. */
-  async function two(req: IncomingMessage) {
-    const parts = partsOf(req)[Symbol.asyncIterator]();
+  async function two(req: IncomingMessage): Promise<{ own: Arrived; company: Arrived }> {
+    const parts = partsOf(req);
     let have: Buffer = Buffer.alloc(0);
-    const more = async (length: number) => {
-      const all = [have];
-      for (let n = have.length; n < length; ) {
-        const { value, done } = await parts.next();
-        if (done) throw new Refused(400, "sealed", "Only sealed envelopes are taken here.");
-        all.push(value);
-        n += value.length;
+    async function* take(length: number): AsyncGenerator<Buffer> {
+      for (let left = length; left > 0; ) {
+        if (!have.length) {
+          const { value, done } = await parts.next();
+          if (done && length === Infinity) return;
+          if (done) throw unsealed();
+          have = value;
+        }
+        const got = have.subarray(0, left);
+        have = have.subarray(got.length);
+        left -= got.length;
+        yield got;
       }
-      have = Buffer.concat(all);
-    };
-    await more(4);
-    const length = have.readUInt32BE(0);
-    if (length > OWN) throw new Refused(400, "sealed", "Only sealed envelopes are taken here.");
-    await more(4 + length);
-    const own = have.subarray(4, 4 + length);
-    if (!looksSealed(own)) throw new Refused(400, "sealed", "Only sealed envelopes are taken here.");
-    async function* rest(): AsyncGenerator<Buffer> {
-      yield have.subarray(4 + length);
-      yield* { [Symbol.asyncIterator]: () => parts };
     }
-    return { own, company: await receive(rest()) };
-  }
-  /** Says no before somebody sends much for nothing. */
-  function allow(req: IncomingMessage): string {
-    const who = addressOf(req, config.proxies);
-    const allowed = store.size < config.limits.disk * MB ? counter.allows(who) : "all";
-    if (allowed !== "yes") throw new Refused(429, allowed === "you" ? "limit" : "full", "That is many for now.");
-    return who;
+    try {
+      const length = (await buffer(take(4))).readUInt32BE(0);
+      if (length > OWN) throw unsealed();
+      const own = await receive(take(length));
+      try {
+        return { own, company: await receive(take(Infinity)) };
+      } catch (e) {
+        await store.forget(own);
+        throw e;
+      }
+    } finally {
+      // Lets go of the request, so that what is left of it can be passed over.
+      await parts.return(undefined);
+    }
   }
 
   // ── For whoever reports ──
+  /** What only they know. In this header, because servers in front leave it out of their logs. */
+  const doorOf = (req: IncomingMessage) => /^Door ([0-9a-f]{64})$/.exec(req.headers.authorization ?? "")?.[1] ?? null;
+  /** Somebody who has written already is never stopped by how many others write. */
+  const limits = (from: From, known: boolean) => {
+    const { hour } = config.limits;
+    return { begun: each("begun", from, hour * 4), sent: each(known ? "again" : "new", from, known ? hour * 4 : hour) };
+  };
+  /** Says no before somebody sends much for nothing. */
+  function allow(from: From, known: boolean): void {
+    if (store.size >= room * (known ? 1 : ROOM)) throw full();
+    const { begun, sent } = limits(from, known);
+    if (!counter.fits([...begun, ...sent])) throw new Refused(429, "limit", "That is many for now.");
+  }
+  function task(req: IncomingMessage, res: ServerResponse, url: URL): void {
+    const size = Number(url.searchParams.get("size") ?? "0");
+    if (!Number.isInteger(size) || size < 0) throw new Refused(400, "size", "Say how large it is.");
+    const key = doorOf(req);
+    const known = !!key && store.has(boxOf(key));
+    allow(addressOf(req, config.proxies), known);
+    json(res, tasks.make(hardness(config.limits.work, { size, today: known ? 0 : counter.today(), day: config.limits.day, used: store.size / room }), size));
+  }
+
   async function box(req: IncomingMessage, res: ServerResponse, name: string, id: string | undefined): Promise<void> {
     const site = sites.now;
     if (!isBox(name) || !site) throw new Refused(404, "missing", "There is nothing here.");
-    const key = String(req.headers.door ?? "");
-    if (!/^[0-9a-f]{64}$/.test(key)) throw new Refused(400, "door", "The door is missing.");
-    const most = site.page.form["largest report"] * MB * 1.02 + OWN;
-    const mine = store.opens(name, key);
+    const key = doorOf(req);
+    if (!key) throw new Refused(400, "door", "The door is missing.");
+    // Seen without looking whether there is such a box, so nobody learns that either.
+    if (boxOf(key) !== name) throw new Refused(404, "missing", "There is nothing here.");
+    const known = store.opens(name, key);
 
     if (req.method === "POST" && !id) {
-      const who = allow(req);
-      if (!mine && store.has(name)) throw new Refused(409, "taken", "Send it again with a new link.");
-      if (!mine && isClosed(site.page, now())) throw new Refused(403, "closed", "The page takes no new reports right now.");
-      if (!tasks.done(req.headers.work as string | undefined)) throw new Refused(403, "work", "The calculation is missing, or was used before.");
-      check(req, most);
-      const leave = counter.enter(who);
+      const from = addressOf(req, config.proxies);
+      allow(from, known);
+      if (!known && isClosed(site.page, now())) throw new Refused(403, "closed", "The page takes no new reports right now.");
+      check(req, site.page.form["largest report"] * MB * 1.02 + OWN);
+      if (!tasks.done(req.headers.work as string | undefined, Number(req.headers["content-length"]))) throw new Refused(403, "work", "The calculation is missing, or was used before.");
+      const leave = inside.enter(each("sending", from, 2));
       if (!leave) throw new Refused(429, "limit", "Wait until the others are sent.");
+      const { begun, sent } = limits(from, known);
+      counter.count(begun);
       try {
         const letters = await two(req);
-        const made = await (mine ? store.reply(name, letters).then(() => true) : store.create(name, key, letters, today(site.page["time zone"], now()).slice(0, 4), site.page.reference ?? "VR")).catch(async (e: unknown) => {
-          await store.forget(letters.company);
+        try {
+          const made = known ? (await store.reply(name, letters), true) : await store.create(name, key, letters, today(site.page["time zone"], now()).slice(0, 4), site.page.reference ?? "VR");
+          if (!made) throw new Refused(409, "taken", "Send it again with a new link.");
+        } catch (e) {
+          await Promise.all([store.forget(letters.own), store.forget(letters.company)]);
           throw e;
-        });
-        if (!made) {
-          await store.forget(letters.company);
-          throw new Refused(409, "taken", "Send it again with a new link.");
         }
-        counter.count(who);
-        log(`${store.look(name).number}: ${mine ? "they wrote again" : `a new report, ${(letters.company.size / MB).toFixed(1)} MB`}.`);
+        counter.count(sent);
+        if (!known) counter.report();
+        log(`${store.look(name).number}: ${known ? "they wrote again" : `a new report, ${(letters.company.size / MB).toFixed(1)} MB`}.`);
       } finally {
         leave();
       }
       return json(res, { number: store.look(name).number }, 201);
     }
-    // The same answer for a wrong door and for no box at all.
-    if (!mine) throw new Refused(404, "missing", "There is nothing here.");
+    if (!known) throw new Refused(404, "missing", "There is nothing here.");
     if (req.method === "GET" && !id) return json(res, store.look(name));
     if (req.method === "GET" && id) {
       const found = store.find(name, id, "reporter");
-      if (found) return hand(res, found);
+      if (found) return hand(req, res, found);
     }
     throw new Refused(404, "missing", "There is nothing here.");
   }
@@ -231,7 +285,7 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
     }
     if (known && req.method === "GET" && id) {
       const found = store.find(name, id, "company");
-      if (found) return hand(res, found);
+      if (found) return hand(req, res, found);
     }
     if (known && req.method === "DELETE" && (id ? await store.fetched(name, id) : await store.remove(name))) return json(res, { ok: true });
     throw new Refused(404, "missing", "There is nothing here.");
@@ -252,7 +306,23 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
     return languages[0]!;
   };
 
+  /** Pages are the same for everybody, so they aren't made again for each one who asks. */
+  const made = new Map<string, { content: Html; until: number }>();
+  function keptPage(name: string, version: string, make: () => Html): Html {
+    const at = Date.now();
+    const old = made.get(name);
+    if (old && old.until > at && name.startsWith(version)) return old.content;
+    for (const [n, m] of made) if (m.until <= at) made.delete(n);
+    const content = make();
+    made.set(name, { content, until: at + KEPT_MS });
+    return content;
+  }
+
   async function answer(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== "POST" && req.method !== "PUT" && (Number(req.headers["content-length"] ?? 0) || req.headers["transfer-encoding"])) {
+      res.setHeader("connection", "close");
+      throw new Refused(400, "body", "This takes nothing with it.");
+    }
     const url = URL.parse(req.url ?? "/", "http://page");
     if (!url) throw new Refused(400, "address", "That isn't an address.");
     const path = url.pathname;
@@ -263,10 +333,7 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
       // Only the page's own code talks to these.
       const site = req.headers["sec-fetch-site"];
       if (site && site !== "same-origin") throw new Refused(403, "elsewhere", "Only the page itself can ask for this.");
-      if (path === "/api/task" && req.method === "GET") {
-        allow(req);
-        return json(res, tasks.make());
-      }
+      if (path === "/api/task" && req.method === "GET") return task(req, res, url);
       if (parts[2] === "boxes" && parts[3] && parts.length <= 5) return box(req, res, parts[3], parts[4]);
       throw new Refused(404, "missing", "There is nothing here.");
     }
@@ -303,7 +370,7 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
     const language = chosen ?? best(req, languages);
     const ctx: pages.Ctx = { site, language, words: locales.get(language) ?? locales.get("en")!, built, names, owner: config.owner, now: now() };
     const found = make[rest];
-    return found ? page(res, found(ctx)) : page(res, pages.missing(ctx), 404);
+    return found ? page(res, keptPage(`${site.version} ${language}${rest}`, site.version, () => found(ctx))) : page(res, keptPage(`${site.version} ${language} missing`, site.version, () => pages.missing(ctx)), 404);
   }
 
   // A large report over a slow line takes its time, as long as something comes.
@@ -311,18 +378,25 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
     answer(req, res).catch((e: unknown) => {
       if (res.headersSent) return res.destroy();
       // Somebody who is still sending only hears why we said no when we listen to the end. Not for long.
-      if (!req.complete) {
+      if (!req.complete && res.getHeader("connection") !== "close") {
         req.resume();
         setTimeout(() => req.complete || req.destroy(), 30_000).unref();
       }
       if (e instanceof Refused) return send(res, e.status, "application/json", JSON.stringify({ error: e.code, message: e.message }));
       // Somebody who hung up isn't a fault.
-      if ((e as NodeJS.ErrnoException).code === "ECONNRESET" || req.destroyed) return res.destroy();
+      if ((e as NodeJS.ErrnoException).code === "ECONNRESET" || res.destroyed) return res.destroy();
       log(`Something went wrong: ${(e as Error).stack ?? String(e)}`);
       send(res, 500, "application/json", JSON.stringify({ error: "fault", message: "Something went wrong here." }));
     });
   });
   server.setTimeout(60_000);
   server.maxConnections = 2000;
+  // Behind a proxy they all come from the same place, and it has limits of its own.
+  if (!config.proxies)
+    server.on("connection", (socket) => {
+      const leave = inside.enter([[`connected ${socket.remoteAddress ?? ""}`, 100]]);
+      if (leave) socket.once("close", leave);
+      else socket.destroy();
+    });
   return server;
 }

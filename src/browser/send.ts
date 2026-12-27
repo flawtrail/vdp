@@ -32,8 +32,8 @@ export class NotSent extends Error {
 const reasonOf = ({ error, message }: { error?: string; message?: string }): Failure => (error === "limit" || error === "full" || error === "taken" ? error : { why: message ?? "" });
 
 /** The short calculation. In small pieces, so that the page doesn't stand still. */
-async function calculate(): Promise<string> {
-  const answer = await fetch("/api/task", { cache: "no-store" }).catch(() => null);
+async function calculate(size: number, { door }: Keys): Promise<string> {
+  const answer = await fetch(`/api/task?size=${size}`, { headers: { authorization: `Door ${door}` }, cache: "no-store" }).catch(() => null);
   const got = (await answer?.json().catch(() => null)) as { task: string; bits: number; error?: string; message?: string } | null;
   if (!got) throw new NotSent("offline");
   if (!answer!.ok) throw new NotSent(reasonOf(got));
@@ -45,15 +45,15 @@ async function calculate(): Promise<string> {
 }
 
 export async function post({ keys, own, company }: Sealed, onProgress: (percent: number) => void): Promise<{ number: string }> {
-  const work = await calculate();
   const length = new Uint8Array(4);
   new DataView(length.buffer).setUint32(0, own.length);
   const body = join(length, own, company);
+  const work = await calculate(body.length, keys);
   // fetch can't say how far it has come.
   return new Promise((sent, failed) => {
     const x = new XMLHttpRequest();
     x.open("POST", `/api/boxes/${keys.box}`);
-    x.setRequestHeader("door", keys.door);
+    x.setRequestHeader("authorization", `Door ${keys.door}`);
     x.setRequestHeader("work", work);
     x.setRequestHeader("content-type", "application/octet-stream");
     x.upload.onprogress = (e) => onProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)));

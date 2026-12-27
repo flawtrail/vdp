@@ -152,6 +152,8 @@
     "sentOn": "{number}, sendt {date}",
     "steps": { "received": "Mottatt", "read": "Lest", "confirmed": "Bekreftet", "fixed": "Rettet", "closed": "Lukket" },
     "unread": "Ingen har åpnet den ennå.",
+    "fetched": "{name} har fått den, men har ikke svart ennå.",
+    "missing": "Noe som {name} har skrevet, mangler her. Noen kan ha endret noe på serveren. Si fra til dem på en annen måte.",
     "dropped": "Ingen hos {name} hentet det du skrev, så det ble slettet fra serveren {date}. Din egen kopi er fortsatt her. Skriv på nytt, eller ta kontakt på en annen måte.",
     "you": "Du",
     "write": "Svaret ditt",

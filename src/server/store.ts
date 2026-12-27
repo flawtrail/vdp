@@ -43,7 +43,7 @@ export interface Arrived {
 }
 interface Letters {
   company: Arrived;
-  own: Uint8Array;
+  own: Arrived;
 }
 export class Full extends Error {}
 
@@ -137,7 +137,8 @@ export class Store {
         this.#size += part.length;
         if (this.#size > most) throw new Full();
         sum.update(part);
-        await file.write(part);
+        // `write` can stop half way when the disk is nearly full. This one goes on, or fails.
+        await file.writeFile(part);
       }
       await file.sync();
       await file.close();
@@ -170,23 +171,23 @@ export class Store {
     }
   }
   /** Saves the envelopes first and the list of them last, so the list never promises too much. */
-  async #save(name: string, box: Box, add: { kind: Kind; data: Uint8Array | Arrived }[], at: string, drop: string[] = []): Promise<void> {
+  async #save(name: string, box: Box, add: { kind: Kind; data: Arrived }[], at: string, drop: string[] = []): Promise<void> {
     const folder = this.#folder(name);
-    const more = add.map(({ kind, data }) => ({ id: randomUUID(), kind, at, size: "path" in data ? data.size : data.length }));
-    await Promise.all(
-      more.map((e, i) => {
-        const { data } = add[i]!;
-        const path = join(folder, `${e.id}.age`);
-        return "path" in data ? rename(data.path, path) : write(path, data);
-      }),
-    );
+    const more = add.map(({ kind, data }) => ({ id: randomUUID(), kind, at, size: data.size }));
     const gone = box.envelopes.filter((e) => drop.includes(e.id));
     const next: Box = { ...box, news: add.length ? at : box.news, envelopes: [...box.envelopes.filter((e) => !gone.includes(e)), ...more] };
-    await write(join(folder, "box.json"), JSON.stringify(next));
-    await settle(folder);
+    try {
+      for (const [i, e] of more.entries()) await rename(add[i]!.data.path, join(folder, `${e.id}.age`));
+      await write(join(folder, "box.json"), JSON.stringify(next));
+      await settle(folder);
+    } catch (e) {
+      // Whoever sent it hears that it failed, so none of it stays.
+      await Promise.all(more.map((m) => rm(join(folder, `${m.id}.age`), { force: true }).catch(() => {})));
+      throw e;
+    }
     this.#boxes.set(name, next);
-    // What came by way of the disk was counted when it came.
-    this.#size += add.reduce((n, { data }) => n + ("path" in data ? 0 : data.length), 0) - gone.reduce((n, e) => n + e.size, 0);
+    // What came was counted when it came.
+    this.#size -= gone.reduce((n, e) => n + e.size, 0);
     await Promise.all(gone.map((e) => rm(join(folder, `${e.id}.age`), { force: true })));
   }
 
@@ -248,10 +249,10 @@ export class Store {
     });
   }
   /** Everything that somebody wrote and got, for good. */
-  async remove(name: string): Promise<boolean> {
+  async remove(name: string, still: (box: Box) => boolean = () => true): Promise<boolean> {
     return this.#alone(name, async () => {
       const box = this.#boxes.get(name);
-      if (!box) return false;
+      if (!box || !still(box)) return false;
       this.#boxes.delete(name);
       this.#size -= box.envelopes.reduce((n, e) => n + e.size, 0);
       await rm(this.#folder(name), { recursive: true, force: true });
@@ -267,7 +268,8 @@ export class Store {
     const done = { dropped: [] as string[], removed: [] as string[] };
     for (const [name, box] of [...this.#boxes]) {
       if (older(box.news, quiet)) {
-        if (await this.remove(name)) done.removed.push(box.number);
+        // Something may come while this waits its turn.
+        if (await this.remove(name, (b) => older(b.news, quiet))) done.removed.push(box.number);
         continue;
       }
       const old = (b: Box) => b.envelopes.filter((e) => e.kind === "in" && older(e.at, unread)).map((e) => e.id);

@@ -152,6 +152,8 @@
     "sentOn": "{number}, sent on {date}",
     "steps": { "received": "Received", "read": "Read", "confirmed": "Confirmed", "fixed": "Fixed", "closed": "Closed" },
     "unread": "Nobody has opened it yet.",
+    "fetched": "{name} has it now, and hasn’t answered yet.",
+    "missing": "Something that {name} wrote is missing here. Somebody may have changed something on the server. Tell them in another way.",
     "dropped": "Nobody at {name} fetched what you wrote, so it was deleted from the server on {date}. Your own copy is still here. Write again, or reach them in another way.",
     "you": "You",
     "write": "Your answer",

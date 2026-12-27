@@ -2,8 +2,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type Company, Desk } from "../src/desk/client.ts";
+import { addressOf, each, hardness, Inside, quickly } from "../src/server/limits.ts";
 import { Store } from "../src/server/store.ts";
 import { join as bytes, utf8 } from "../src/shared/bytes.ts";
 import { signature } from "../src/shared/desk.ts";
@@ -26,7 +27,7 @@ const problem = async (r: Response) => [r.status, ((await r.json()) as { error: 
 
 /** What a browser sends for a new report. */
 async function envelopes(s: Running, keys: Keys, files: Attached[] = []) {
-  const report: Report = { ...heading(keys.box), kind: "report", reply: await recipientOf(keys.identity), hand: ownerOfSecret(keys.hand), language: "en", title: "A hole", where: "", how: "Like this", bad: { by: "unsure" }, asked: [], name: "", email: "" };
+  const report: Report = { ...heading(keys.box, { n: 1, seen: 0 }), kind: "report", reply: await recipientOf(keys.identity), hand: ownerOfSecret(keys.hand), language: "en", title: "A hole", where: "", how: "Like this", bad: { by: "unsure" }, asked: [], name: "", email: "" };
   const copy: Copy = { v: 1, box: keys.box, kind: "copy", letter: report, files: [], owner: s.config.owner };
   const own = await send({ letter: copy, files: [] }, "copy", keys.hand, await recipientOf(keys.identity));
   return { report, own, company: await send({ letter: report, files }, "report", keys.hand, await recipientOf(s.company.identity)) };
@@ -36,12 +37,16 @@ const two = (own: Uint8Array, company: Uint8Array) => {
   length.writeUInt32BE(own.length);
   return bytes(length, own, company);
 };
-async function solved(s: Running): Promise<string> {
-  const { task, bits } = (await (await get("/api/task", {}, s)).json()) as { task: string; bits: number };
+const doorOf = ({ door }: { door: string }) => ({ authorization: `Door ${door}` });
+async function solved(s: Running, size = 100_000, keys = keysOf(makeSecret())): Promise<string> {
+  const res = await get(`/api/task?size=${size}`, doorOf(keys), s);
+  // Sent all the same, to see that the upload is refused too.
+  if (!res.ok) return "none";
+  const { task, bits } = (await res.json()) as { task: string; bits: number };
   return `${task} ${work(task, bits)}`;
 }
 async function post(s: Running, keys: Keys, body: Uint8Array, headers: Record<string, string> = {}): Promise<Response> {
-  return fetch(`${s.address}/api/boxes/${keys.box}`, { method: "POST", headers: { door: keys.door, work: await solved(s), ...headers }, body: body as BodyInit });
+  return fetch(`${s.address}/api/boxes/${keys.box}`, { method: "POST", headers: { ...doorOf(keys), work: await solved(s, body.length, keys), ...headers }, body: body as BodyInit });
 }
 async function report(s = site, files: Attached[] = []) {
   const keys = keysOf(makeSecret());
@@ -126,7 +131,7 @@ describe("a report", () => {
   it("goes to the company and back, and leaves the page when it was fetched", async () => {
     const files = [{ name: "../../etc/passwd", type: "text/plain", data: utf8("two invoices") }];
     const r = await report(site, files);
-    const mine = (path = "") => get(`/api/boxes/${r.keys.box}${path}`, { door: r.keys.door });
+    const mine = (path = "") => get(`/api/boxes/${r.keys.box}${path}`, doorOf(r.keys));
     const w = (await site.desk.status()).waiting.find((x) => x.box === r.keys.box)!;
     expect(w).toMatchObject({ number: r.number, first: true, size: r.company.length });
     const got = await site.desk.open(w, null);
@@ -137,7 +142,7 @@ describe("a report", () => {
     await site.desk.fetched(w);
     expect(existsSync(join(site.data, "boxes", r.keys.box, `${w.id}.age`))).toBe(false);
     await expect(site.desk.fetched(w)).rejects.toThrow("There is nothing here.");
-    await site.desk.say(r.report, "Maria", "Thank you.");
+    await site.desk.say(r.report, { n: 1, seen: 1 }, "Maria", "Thank you.");
     const shown = (await (await mine()).json()) as { waiting: boolean; envelopes: { id: string; mine: boolean }[] };
     expect(shown.waiting).toBe(false);
     const answer = new Uint8Array(await (await mine(`/${shown.envelopes.find((e) => !e.mine)!.id}`)).arrayBuffer());
@@ -152,13 +157,13 @@ describe("a report", () => {
   it("can't be reached without its key, nor told apart from one that isn't there", async () => {
     const r = await report();
     const other = keysOf(makeSecret());
-    const ask = (box: string, door: string) => get(`/api/boxes/${box}`, { door });
+    const ask = (box: string, door: string) => get(`/api/boxes/${box}`, doorOf({ door }));
     const [wrong, none] = [await ask(r.keys.box, other.door), await ask(other.box, other.door)];
     expect([wrong.status, await wrong.text()]).toEqual([none.status, await none.text()]);
     expect(await problem(await get(`/api/boxes/${r.keys.box}`))).toEqual([400, "door"]);
     // What is for the company isn't given to the reporter either, and the other way around.
     const w = (await site.desk.status()).waiting.find((x) => x.box === r.keys.box)!;
-    expect((await get(`/api/boxes/${r.keys.box}/${w.id}`, { door: r.keys.door })).status).toBe(404);
+    expect((await get(`/api/boxes/${r.keys.box}/${w.id}`, doorOf(r.keys))).status).toBe(404);
     const { envelopes: [own] } = (await (await ask(r.keys.box, r.keys.door)).json()) as { envelopes: { id: string }[] };
     await expect(site.desk.open({ ...w, id: own!.id }, null)).rejects.toThrow("There is nothing here.");
   });
@@ -188,8 +193,9 @@ describe("a report", () => {
   });
   it("can't take somebody else's box", async () => {
     const r = await report();
-    const other = keysOf(makeSecret());
-    expect(await problem(await post(site, { ...r.keys, door: other.door }, two(r.own, r.company)))).toEqual([409, "taken"]);
+    const [other, none] = [keysOf(makeSecret()), keysOf(makeSecret())];
+    // The same words as for a box that isn't there.
+    for (const { box } of [r.keys, none]) expect(await problem(await post(site, { ...r.keys, box, door: other.door }, two(r.own, r.company)))).toEqual([404, "missing"]);
   });
   it("only comes from the page itself", async () => {
     expect(await problem(await get("/api/task", { "sec-fetch-site": "cross-site" }))).toEqual([403, "elsewhere"]);
@@ -216,10 +222,11 @@ describe("limits", () => {
     const one = async (ip: string) => {
       const keys = keysOf(makeSecret());
       const { own, company } = await envelopes(small, keys);
-      const task = await get("/api/task", from(ip), small);
+      const body = two(own, company);
+      const task = await get(`/api/task?size=${body.length}`, { ...from(ip), ...doorOf(keys) }, small);
       if (!task.ok) return problem(task);
       const { task: t, bits } = (await task.json()) as { task: string; bits: number };
-      return (await post(small, keys, two(own, company), { ...from(ip), work: `${t} ${work(t, bits)}` })).status;
+      return (await post(small, keys, body, { ...from(ip), work: `${t} ${work(t, bits)}` })).status;
     };
     // `solved` asks for a task too, without a proxy in front, which is another address.
     expect([await one("10.0.0.1"), await one("10.0.0.1"), await one("10.0.0.1"), await one("10.0.0.2")]).toEqual([201, 201, [429, "limit"], 201]);
@@ -227,12 +234,99 @@ describe("limits", () => {
     expect([await one("2001:db8:1:2::1"), await one("2001:db8:1:2:ffff::9"), await one("2001:db8:1:2:3::4")]).toEqual([201, 201, [429, "limit"]]);
     await small.stop();
   });
-  it("stop everybody when the day or the disk is full", async () => {
-    const small = await start({ LIMIT_DAY: "1" });
+  it("never shut the page because many have written: it only costs more", async () => {
+    const small = await start({ LIMIT_DAY: "2" });
     await small.publish("nordlys");
+    const bits = async (size = 100, keys = keysOf(makeSecret())) => ((await (await get(`/api/task?size=${size}`, doorOf(keys), small)).json()) as { bits: number }).bits;
+    expect([await bits(), await bits(25 * 1024 * 1024)]).toEqual([4, 7]);
+    const { keys } = await report(small);
     await report(small);
-    expect(await problem(await get("/api/task", {}, small))).toEqual([429, "full"]);
+    expect([await bits(), await bits(100, keys)]).toEqual([5, 4]);
+    await report(small);
+    await report(small);
+    expect(await bits()).toBe(7);
     await small.stop();
+    expect(hardness(18, { size: 200 * 1024 * 1024, today: 1e6, day: 1, used: 1 })).toBe(24);
+  });
+  it("keep some room for those who have written already", async () => {
+    const full = await start({ LIMIT_DISK_MB: "50" });
+    await full.publish("nordlys", (y) => y.replace(/^form:$/m, "form:\n  largest report: 47"));
+    const { keys } = await report(full, [{ name: "a", type: "", data: (await readFile(process.execPath)).subarray(0, 46 * 1024 * 1024) }]);
+    expect(await problem(await get("/api/task?size=1", doorOf(keysOf(makeSecret())), full))).toEqual([507, "full"]);
+    expect(full.lines.filter((l) => l.includes("The letterbox is full"))).toHaveLength(1);
+    expect((await get("/api/task?size=1", doorOf(keys), full)).status).toBe(200);
+    await full.stop();
+  });
+  it("count an upload when it begins, and take two at a time", async () => {
+    const small = await start({ LIMIT_HOUR: "1" });
+    await small.publish("nordlys");
+    const lines: string[] = [];
+    const begin = async () => {
+      const keys = keysOf(makeSecret());
+      const work = await solved(small, 1000, keys);
+      const s = connect(Number(new URL(small.address).port), "localhost");
+      s.on("error", () => {}).on("data", (d) => lines.push(String(d).split("\r\n")[0]!)).write(`POST /api/boxes/${keys.box} HTTP/1.1\r\nhost: x\r\nauthorization: Door ${keys.door}\r\nwork: ${work}\r\ncontent-length: 1000\r\n\r\nxx`);
+      return s;
+    };
+    const open = [await begin(), await begin()];
+    await expect.poll(async () => (await get("/api/task?size=1", {}, small)).status).toBe(200);
+    open.push(await begin());
+    await expect.poll(() => lines).toEqual(["HTTP/1.1 429 Too Many Requests"]);
+    open.forEach((s) => s.destroy());
+    await new Promise((r) => setTimeout(r, 50));
+    const more = [await begin(), await begin()];
+    await expect.poll(async () => (await get("/api/task?size=1", {}, small)).status).toBe(429);
+    more.forEach((s) => s.destroy());
+    await small.stop();
+  });
+  it("let go of somebody who sends almost nothing", async () => {
+    const keys = keysOf(makeSecret());
+    const { own, company } = await envelopes(site, keys);
+    const work = await solved(site, 5000, keys);
+    let got = "";
+    const s = connect(Number(new URL(site.address).port), "localhost");
+    s.on("data", (d) => (got += d)).write(`POST /api/boxes/${keys.box} HTTP/1.1\r\nhost: x\r\nauthorization: Door ${keys.door}\r\nwork: ${work}\r\ncontent-length: 5000\r\n\r\n`);
+    s.write(two(own, company).subarray(0, 1000));
+    await expect.poll(async () => (await readdir(join(site.data, "coming"))).length).toBe(1);
+    const real = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real + 61_000);
+    s.write("x");
+    await expect.poll(() => got).toContain("408");
+    clock.mockRestore();
+    s.destroy();
+    await expect.poll(async () => (await readdir(join(site.data, "coming"))).length).toBe(0);
+  });
+  it("hold for those who fetch, and for what nobody asked for", async () => {
+    const r = await report(site, [{ name: "a", type: "", data: new Uint8Array(1000) }]);
+    const id = site.store.look(r.keys.box).envelopes[0]!.id;
+    // A file that is so large that it can't all lie in the pipes.
+    await writeFile(site.store.find(r.keys.box, id, "reporter")!.path, new Uint8Array(40 * 1024 * 1024));
+    site.store.find(r.keys.box, id, "reporter")!;
+    const ask = () => get(`/api/boxes/${r.keys.box}/${id}`, doorOf(r.keys));
+    const inside = new Inside();
+    const from = { key: "a", wide: "b" };
+    const taken = Array.from({ length: 9 }, () => inside.enter(each("reading", from, 8)));
+    expect(taken.map(Boolean)).toEqual([...Array<boolean>(8).fill(true), false]);
+    taken[0]!();
+    taken[0]!();
+    expect([!!inside.enter(each("reading", from, 8)), !!inside.enter(each("reading", from, 8))]).toEqual([true, false]);
+    expect((await ask()).status).toBe(200);
+    const res = await new Promise<string>((done) => {
+      let got = "";
+      const s = connect(Number(new URL(site.address).port), "localhost", () => s.write("GET /health HTTP/1.1\r\nhost: x\r\ncontent-length: 1000\r\n\r\nx"));
+      s.on("data", (d) => (got += d)).on("close", () => done(got));
+    });
+    expect(res).toMatch(/^HTTP\/1.1 400/);
+  });
+  it("know who asks, whatever the proxy writes", () => {
+    const who = (said: string) => addressOf({ headers: { "x-forwarded-for": said }, socket: {} } as never, 1);
+    expect(who("2001:db8::a:1:2:3:4")).toEqual(who("2001:db8:0:a:9:9:9:9"));
+    expect(who("2001:db8::a:1:2:3:4").key).not.toBe(who("2001:db8::b:1:2:3:4").key);
+    expect(who("2001:db8::a:1:2:3:4").wide).toBe(who("2001:db8::b:1:2:3:4").wide);
+    expect(who("[2001:db8::1]:443")).toEqual(who("2001:DB8::2"));
+    expect(who("10.0.0.1:5123")).toEqual({ key: "10.0.0.1", wide: null });
+    expect(who("::ffff:10.0.0.1")).toEqual(who("10.0.0.1"));
+    expect(who("9.9.9.9, 10.0.0.1").key).toBe("10.0.0.1");
   });
   it("count only what has really come", async () => {
     const full = await start({ LIMIT_DISK_MB: "50" });
@@ -240,27 +334,58 @@ describe("limits", () => {
     const keys = keysOf(makeSecret());
     // Says that a lot will come, and sends a little.
     const { own, company } = await envelopes(full, keys);
-    const task = await solved(full);
+    const task = await solved(full, 20 * 1024 * 1024, keys);
     const s = connect(Number(new URL(full.address).port), "localhost");
-    s.on("error", () => {}).write(`POST /api/boxes/${keys.box} HTTP/1.1\r\nhost: x\r\ndoor: ${keys.door}\r\nwork: ${task}\r\ncontent-length: ${20 * 1024 * 1024}\r\n\r\n`);
+    s.on("error", () => {}).write(`POST /api/boxes/${keys.box} HTTP/1.1\r\nhost: x\r\nauthorization: Door ${keys.door}\r\nwork: ${task}\r\ncontent-length: ${20 * 1024 * 1024}\r\n\r\n`);
     s.write(two(own, company));
     await report(full);
     s.destroy();
     await expect.poll(async () => (await readdir(join(full.data, "coming"))).length).toBe(0);
     const before = full.store.size;
-    const large = (await readFile(process.execPath)).subarray(0, 24 * 1024 * 1024);
+    const large = (await readFile(process.execPath)).subarray(0, 20 * 1024 * 1024);
     await report(full, [{ name: "a", type: "", data: large }]);
     await report(full, [{ name: "b", type: "", data: large }]);
     const last = keysOf(makeSecret());
     const third = await envelopes(full, last, [{ name: "c", type: "", data: large }]);
     expect(await problem(await post(full, last, two(third.own, third.company)))).toEqual([507, "full"]);
-    expect(full.lines.at(-1)).toContain("The letterbox is full");
+    expect(full.lines.filter((l) => l.includes("The letterbox is full"))).toHaveLength(1);
     // Fetching makes room again.
     for (const w of (await full.desk.status()).waiting) await full.desk.fetched(w);
     expect(full.store.size).toBeLessThan(before + 50_000);
     expect((await post(full, last, two(third.own, third.company))).status).toBe(201);
     await full.stop();
   }, 20_000);
+});
+
+describe("when something goes wrong here", () => {
+  it("they hear that it didn't arrive, it is in the log, and nothing is left over", async () => {
+    const s = await start();
+    await s.publish("nordlys");
+    const keys = keysOf(makeSecret());
+    const { own, company } = await envelopes(s, keys);
+    // A file where the folder should be.
+    await writeFile(join(s.data, "boxes", keys.box), "");
+    expect(await problem(await post(s, keys, two(own, company)))).toEqual([500, "fault"]);
+    expect(s.lines.at(-1)).toContain("Something went wrong");
+    expect([s.store.size, await readdir(join(s.data, "coming"))]).toEqual([0, []]);
+    await s.stop();
+  });
+  it("what comes at the last moment isn't deleted with the old", async () => {
+    const s = await start();
+    await s.publish("nordlys");
+    const r = await report(s);
+    const later = Date.now() + 366 * 86_400_000;
+    const come = async function* () {
+      yield r.company;
+    };
+    const letters = { own: await s.store.receive(come(), 1e9), company: await s.store.receive(come(), 1e9) };
+    vi.useFakeTimers({ now: later, toFake: ["Date"] });
+    const [, tidied] = await Promise.all([s.store.reply(r.keys.box, letters), s.store.tidy(400, 365, later)]);
+    vi.useRealTimers();
+    expect(tidied.removed).toEqual([]);
+    expect(s.store.has(r.keys.box)).toBe(true);
+    await s.stop();
+  });
 });
 
 describe("the company's side", () => {
@@ -293,10 +418,25 @@ describe("the company's side", () => {
     expect(site.store.look(r.keys.box).envelopes).toHaveLength(1);
     expect(await readdir(join(site.data, "coming"))).toEqual([]);
   });
+  it("is checked by the server's own code just as by the browser's", () => {
+    const [us, them] = [makeSigningKeys(), makeSigningKeys()];
+    const s = sign(us.secret, "desk", "about", utf8("x"));
+    expect([quickly(us.owner, "desk", "about", utf8("x"), s), quickly(them.owner, "desk", "about", utf8("x"), s), quickly(us.owner, "page", "about", utf8("x"), s), quickly(us.owner, "desk", "about", utf8("y"), s)]).toEqual([true, false, false, false]);
+  });
+  it("sees when visitors get another key, or an older page", async () => {
+    const s = await start();
+    await s.publish("nordlys");
+    const { published } = await s.desk.status();
+    expect(await s.desk.problems(published, published)).toEqual([]);
+    expect(await s.desk.problems(published, "2099-01-01T00:00:00.000Z")).toEqual(["The page there is older than the last one you sent."]);
+    const other = new Desk({ ...s.company, identity: await generateIdentity() });
+    expect(await other.problems(published, null)).toHaveLength(2);
+    await s.stop();
+  });
   it("puts no answer in a box that isn't there", async () => {
     const r = await report();
     await site.desk.remove(r.keys.box);
-    await expect(site.desk.say(r.report, "Maria", "Hello?")).rejects.toThrow("There is nothing here.");
+    await expect(site.desk.say(r.report, { n: 1, seen: 1 }, "Maria", "Hello?")).rejects.toThrow("There is nothing here.");
   });
 });
 
@@ -361,7 +501,7 @@ describe("the letterbox", () => {
     // The next one gets the next number.
     const keys = keysOf(makeSecret());
     const sealed = await seal(utf8("x"), await recipientOf(await generateIdentity()));
-    expect(await again.create(keys.box, keys.door, { own: sealed, company: await again.receive(only(sealed), 1e9) }, "2026", "NE")).toEqual({ number: "NE-2026-002" });
+    expect(await again.create(keys.box, keys.door, { own: await again.receive(only(sealed), 1e9), company: await again.receive(only(sealed), 1e9) }, "2026", "NE")).toEqual({ number: "NE-2026-002" });
     await s.stop();
   });
   it("forgets what nobody fetched, tells them, and lets old boxes go", async () => {

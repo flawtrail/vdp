@@ -783,14 +783,10 @@
           "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
         },
         "phone": {
-          "description": "For what can't wait, also while the page is closed",
+          "description": "For what can't wait while the page is closed. It is in security.txt too",
           "type": "string",
           "minLength": 1,
           "maxLength": 60
-        },
-        "more": {
-          "type": "string",
-          "format": "uri"
         }
       },
       "additionalProperties": false

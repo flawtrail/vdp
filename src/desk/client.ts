@@ -1,10 +1,10 @@
 // The company's side of the talk with the page. The plugin for Flawtrail does the same.
 import { signature, Status, type Waiting } from "../shared/desk.ts";
-import { type Attached, heading, type Message, pack, readLetter, type Report, send, type State } from "../shared/letters.ts";
+import { type Attached, heading, type Message, pack, type Place, readLetter, type Report, send, type State } from "../shared/letters.ts";
 import { PAGE_FILE, writeKey } from "../shared/publication.ts";
 import { join } from "../shared/bytes.ts";
 import { recipientOf } from "../shared/seal.ts";
-import { sign } from "../shared/sign.ts";
+import { ownerOfSecret, sign } from "../shared/sign.ts";
 
 export interface Company {
   address: string;
@@ -35,10 +35,25 @@ export class Desk {
     throw new Error(said?.message ?? `The page answered ${res.status}.`);
   }
   status = async (): Promise<Status> => Status.parse(await (await this.#ask("GET", "/status")).json());
-  /** Fetches one, checks who wrote it and opens it. `hand` is from the report, when this isn't it. */
-  async open(w: Waiting, hand: string | null) {
-    const sealed = new Uint8Array(await (await this.#ask("GET", `/boxes/${w.box}/${w.id}`)).arrayBuffer());
-    return readLetter(sealed, w.box, this.#company.identity, hand);
+  fetch = async (w: Waiting): Promise<Uint8Array> => new Uint8Array(await (await this.#ask("GET", `/boxes/${w.box}/${w.id}`)).arrayBuffer());
+  /** Checks who wrote it and opens it. `hand` is from the report, when this isn't it. */
+  read = (sealed: Uint8Array, box: string, hand: string | null) => readLetter(sealed, box, this.#company.identity, hand);
+  open = async (w: Waiting, hand: string | null) => this.read(await this.fetch(w), w.box, hand);
+  /**
+   * What is wrong with what visitors get, asked for as a visitor. A server that somebody has taken
+   * over can still show us something else than the others, but then it has to try.
+   */
+  async problems(published: string | null, last: string | null): Promise<string[]> {
+    const [key, form] = await Promise.all(["/key.txt", "/report"].map(async (path) => {
+      const res = await fetch(this.#at + path).catch(() => null);
+      return res?.ok ? res.text() : null;
+    }));
+    const recipient = await recipientOf(this.#company.identity);
+    return [
+      ...(key != null && key !== (await this.key()) ? ["The page shows a key that isn't yours, or one from before."] : []),
+      ...(form?.includes("age1") && !(form.includes(recipient) && form.includes(ownerOfSecret(this.#company.secret))) ? ["The form seals reports with a key that isn't yours."] : []),
+      ...(last && (!published || published < last) ? ["The page there is older than the last one you sent."] : []),
+    ];
   }
   /** Tells the page that it is safely here, so it can go away there. */
   fetched = async (w: Waiting): Promise<void> => void (await this.#ask("DELETE", `/boxes/${w.box}/${w.id}`));
@@ -47,14 +62,16 @@ export class Desk {
   async #answer(to: Reporter, letter: Message | State, files: Attached[]): Promise<void> {
     await this.#ask("POST", `/boxes/${to.box}`, await send({ letter, files }, "answer", this.#company.secret, to.reply));
   }
-  say = (to: Reporter, from: string, text: string, files: Attached[] = []) => this.#answer(to, { ...heading(to.box), kind: "message", from, text }, files);
-  tell = (to: Reporter, what: Partial<Pick<State, "step" | "reason" | "score" | "next" | "publish">>) => this.#answer(to, { ...heading(to.box), kind: "state", ...what }, []);
+  say = (to: Reporter, place: Place, from: string, text: string, files: Attached[] = []) => this.#answer(to, { ...heading(to.box, place), kind: "message", from, text }, files);
+  tell = (to: Reporter, place: Place, what: Partial<Pick<State, "step" | "reason" | "score" | "next" | "publish">>) => this.#answer(to, { ...heading(to.box, place), kind: "state", ...what }, []);
 
   key = async (): Promise<string> => writeKey(this.#company.name, await recipientOf(this.#company.identity), this.#company.made, this.#company.secret);
   /** Sends the page and what lies beside it. */
-  async publish(yaml: string, beside: Attached[]): Promise<void> {
+  async publish(yaml: string, beside: Attached[]): Promise<string> {
     const { address, secret } = this.#company;
-    const content = pack({ letter: { v: 1, address, at: new Date().toISOString(), key: await this.key() } as never, files: [{ name: PAGE_FILE, type: "text/yaml", data: new TextEncoder().encode(yaml) }, ...beside] });
+    const at = new Date().toISOString();
+    const content = pack({ letter: { v: 1, address, at, key: await this.key() } as never, files: [{ name: PAGE_FILE, type: "text/yaml", data: new TextEncoder().encode(yaml) }, ...beside] });
     await this.#ask("PUT", "/page", join(sign(secret, "page", address, content), content));
+    return at;
   }
 }

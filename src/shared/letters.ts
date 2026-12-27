@@ -2,7 +2,7 @@
 // never sees any of this. docs/PROTOCOL.md says the same in words, for whoever writes another tool.
 import * as z from "zod/mini";
 import { join, utf8 } from "./bytes.ts";
-import { isRecipient, open, seal } from "./seal.ts";
+import { isRecipient, open, recipientOf, seal } from "./seal.ts";
 import { isBox } from "./secret.ts";
 import { type Purpose, ownerOfSecret, sign, SIGNATURE_BYTES, signedBy } from "./sign.ts";
 
@@ -16,7 +16,8 @@ const filled = (max: number) => line(max).check(z.minLength(1));
 const text = z.string().check(z.maxLength(100_000));
 const day = z.iso.date();
 const vector = z.string().check(z.maxLength(300), z.regex(/^CVSS:(3\.1|4\.0)(\/[A-Z]{1,3}:[A-Za-z]{1,6})+$/));
-const base = { v: z.literal(1), id: z.uuid(), box: z.string().check(z.refine(isBox)), at: z.iso.datetime() };
+/** `n` counts what each side has written, so that the other one sees when something is missing. `seen` is the last one from the other side that whoever wrote it had read. */
+const base = { v: z.literal(1), id: z.uuid(), n: z.int().check(z.gte(1)), seen: z.int().check(z.gte(0)), box: z.string().check(z.refine(isBox)), at: z.iso.datetime() };
 const empty = z.literal("");
 
 export const Bad = z.discriminatedUnion("by", [z.object({ by: z.literal("unsure") }), z.object({ by: z.literal("word"), severity: z.enum(SEVERITIES) }), z.object({ by: z.literal("cvss"), vector })]);
@@ -89,8 +90,10 @@ const Head = z.object({ letter: z.unknown(), files: z.array(z.object({ name: lin
 
 /** A name to show and to save under: no folders, and nothing that can't be seen. */
 export function cleanName(name: string): string {
-  const last = name.split(/[/\\]/).at(-1)!.replace(/[\p{C}<>:"|?*]/gu, "").replace(/^[.\s]+|[.\s]+$/g, "");
-  return last.slice(-120) || "file";
+  let last = name.split(/[/\\]/).at(-1)!.replace(/[\p{C}<>:"|?*]/gu, "").replace(/^[.\s]+|[.\s]+$/g, "");
+  // Disks count in bytes, and most stop at 255. The end stays, because it says what kind it is.
+  while (utf8(last).length > 180) last = [...last].slice(1).join("");
+  return last || "file";
 }
 
 export function pack({ letter, files }: Parcel): Uint8Array<ArrayBuffer> {
@@ -128,19 +131,21 @@ export function unpack(data: Uint8Array): Parcel<unknown> {
 /** Signs a parcel, puts it in an envelope and seals it. */
 export async function send(parcel: Parcel, purpose: Purpose, secret: string, recipient: string): Promise<Uint8Array> {
   const content = pack(parcel);
-  return seal(join(sign(secret, purpose, parcel.letter.box, content), content), recipient);
+  return seal(join(sign(secret, purpose, about(parcel.letter.box, recipient), content), content), recipient);
 }
+/** Whom it is sealed for is signed too, so nobody can open it and seal it again for somebody else. */
+const about = (box: string, recipient: string) => `${box} ${recipient}`;
 
 async function opened(sealed: Uint8Array, identity: string) {
-  const all = await open(sealed, identity);
-  return { signature: all.subarray(0, SIGNATURE_BYTES), content: all.subarray(SIGNATURE_BYTES) };
+  const [all, recipient] = await Promise.all([open(sealed, identity), recipientOf(identity)]);
+  return { signature: all.subarray(0, SIGNATURE_BYTES), content: all.subarray(SIGNATURE_BYTES), recipient };
 }
 const forged = () => new Error("The signature doesn't fit: somebody else wrote this, or it was changed.");
 
 /** Opens what the company wrote. `owner` is the company's public key for signing. */
 export async function readAnswer(sealed: Uint8Array, box: string, identity: string, owner: string): Promise<Parcel<Message | State>> {
-  const { signature, content } = await opened(sealed, identity);
-  if (!signedBy(owner, "answer", box, content, signature)) throw forged();
+  const { signature, content, recipient } = await opened(sealed, identity);
+  if (!signedBy(owner, "answer", about(box, recipient), content, signature)) throw forged();
   const { letter, files } = unpack(content);
   const read = FromCompany.parse(letter);
   if (read.box !== box) throw forged();
@@ -149,22 +154,48 @@ export async function readAnswer(sealed: Uint8Array, box: string, identity: stri
 
 /** Opens what somebody wrote to the company. `hand` is known from their report, and isn't there yet for the report itself. */
 export async function readLetter(sealed: Uint8Array, box: string, identity: string, hand: string | null): Promise<Parcel<Report | Message | Credit>> {
-  const { signature, content } = await opened(sealed, identity);
+  const { signature, content, recipient } = await opened(sealed, identity);
   const { letter, files } = unpack(content);
   const read = FromReporter.parse(letter);
   const by = read.kind === "report" ? read.hand : hand;
-  if (read.box !== box || !by || (hand && by !== hand) || !signedBy(by, read.kind === "report" ? "report" : "reply", box, content, signature)) throw forged();
+  if (read.box !== box || !by || (hand && by !== hand) || !signedBy(by, read.kind === "report" ? "report" : "reply", about(box, recipient), content, signature)) throw forged();
   return { letter: read, files };
 }
 
 export async function readCopy(sealed: Uint8Array, box: string, identity: string, hand: string): Promise<Copy> {
-  const { signature, content } = await opened(sealed, identity);
-  if (!signedBy(hand, "copy", box, content, signature)) throw forged();
+  const { signature, content, recipient } = await opened(sealed, identity);
+  if (!signedBy(hand, "copy", about(box, recipient), content, signature)) throw forged();
   const copy = Copy.parse(unpack(content).letter);
   if (copy.box !== box) throw forged();
   return copy;
 }
 
+/** Which letter it is, from 1, and the last one that we have read from the other side. */
+export interface Place {
+  n: number;
+  seen: number;
+}
 /** What every letter begins with. */
-export const heading = (box: string) => ({ v: 1 as const, id: crypto.randomUUID(), box, at: new Date().toISOString() });
+export const heading = (box: string, { n, seen }: Place) => ({ v: 1 as const, id: crypto.randomUUID(), n, seen, box, at: new Date().toISOString() });
+/** The holes in the numbers, up to the last one that we know there was. If nobody has seen the last ones, nobody can miss them. */
+export function missing(numbers: number[], known = 0): number[] {
+  const all = new Set(numbers);
+  // Somebody could write any number, and nobody has a conversation as long as this.
+  const last = Math.min(Math.max(known, ...all), 10_000);
+  return Array.from({ length: last }, (_, i) => i + 1).filter((n) => !all.has(n));
+}
+/**
+ * Both sides' letters as one conversation. An answer stands after what it answers, whatever the two
+ * clocks say, and wherever the server put it. Clocks only decide when two wrote at the same time.
+ */
+export function inOrder<E extends { letter: Place & { at: string } }>(ours: E[], theirs: E[]): E[] {
+  const [a, b] = [ours, theirs].map((side) => side.toSorted((x, y) => x.letter.n - y.letter.n)) as [E[], E[]];
+  const all: E[] = [];
+  while (a.length && b.length) {
+    const [x, y] = [a[0]!.letter, b[0]!.letter];
+    const next = x.seen >= y.n ? b : y.seen >= x.n || x.at <= y.at ? a : b;
+    all.push(next.shift()!);
+  }
+  return [...all, ...a, ...b];
+}
 export const handOf = ownerOfSecret;

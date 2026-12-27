@@ -1,0 +1,23 @@
+# Security fixes come at once. The rest comes together once a week, after new versions have been
+# out for a few days.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 5 }
+    groups: { minor-and-patch: { update-types: [minor, patch] } }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 5 }
+    ignore: [{ dependency-name: node, update-types: ["version-update:semver-major"] }]
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 5 }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 5 }
+    groups: { actions: { patterns: ["*"] } }

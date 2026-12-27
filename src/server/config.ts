@@ -15,10 +15,10 @@ export interface Config {
   limits: Limits;
 }
 export interface Limits {
-  /** Reports from one address in an hour, and from everybody in a day. */
+  /** Reports from one address in an hour. From this many in a day, the calculation gets harder. */
   hour: number;
   day: number;
-  /** How hard the calculation is, in bits. 16 takes a phone about a second. */
+  /** How hard the calculation is, in bits. 18 takes a phone a second or two. */
   work: number;
   /** Days until a report that nobody fetched is deleted, and until a box without news is. */
   unread: number;
@@ -27,7 +27,7 @@ export interface Limits {
   disk: number;
 }
 
-const FIRST: Limits = { hour: 5, day: 200, work: 16, unread: 30, quiet: 365, disk: 5000 };
+const FIRST: Limits = { hour: 5, day: 200, work: 18, unread: 30, quiet: 365, disk: 5000 };
 
 export function readConfig(env: Record<string, string | undefined>): Config {
   const wrong: string[] = [];

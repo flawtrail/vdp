@@ -96,7 +96,7 @@ async function write(): Promise<void> {
     const answer = value(`ask-${i}`);
     return answer ? [{ question: box.dataset.question!, answer }] : [];
   });
-  const letter: Copy["letter"] = { ...heading(keys.box), kind: "report", reply: await recipientOf(keys.identity), hand: handOf(keys.hand), language: facts.language, title: value("title"), where: value("where"), how: value("how"), bad: howBad(), asked, name: value("name"), email: value("email") };
+  const letter: Copy["letter"] = { ...heading(keys.box, { n: 1, seen: 0 }), kind: "report", reply: await recipientOf(keys.identity), hand: handOf(keys.hand), language: facts.language, title: value("title"), where: value("where"), how: value("how"), bad: howBad(), asked, name: value("name"), email: value("email") };
   try {
     const sealed = await sealLetter(keys, letter, await files.read());
     await deliver(secret, sealed, letter);

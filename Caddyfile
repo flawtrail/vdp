@@ -1,0 +1,13 @@
+# Nobody has to know who visited the page, so there is no access log, and the two that write a
+# visitor's address when something fails are left out too.
+{
+	admin off
+	persist_config off
+	log default {
+		exclude http.log http.handlers
+	}
+}
+
+{$ADDRESS} {
+	reverse_proxy page:8080
+}

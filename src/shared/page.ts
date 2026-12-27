@@ -20,7 +20,6 @@ const Span = z.string().refine((s) => readSpan(s), "has to be a time like 3 work
 const Question = z.strictObject({ question: Words, why: Words.optional(), answers: z.array(Words).min(2).max(6).optional() });
 /** A file beside page.yaml. */
 const Beside = z.string().regex(/^[\w-][\w.-]{0,100}\.(svg|png|jpg|jpeg|webp|avif)$/i, "has to be the name of a picture beside this file");
-const Link = z.url({ protocol: /^(https|mailto|tel)$/ });
 
 export const MESSAGE_KINDS = ["away", "known", "closed", "news"] as const;
 
@@ -84,7 +83,7 @@ export const Page = z.strictObject({
       "largest report": z.number().int().min(1).max(200).default(25).describe("With its files, in megabytes"),
     })
     .prefault({}),
-  contact: z.strictObject({ email: z.email().optional(), phone: Line.max(60).optional().describe("For what can't wait, also while the page is closed"), more: Link.optional() }).prefault({}),
+  contact: z.strictObject({ email: z.email().optional(), phone: Line.max(60).optional().describe("For what can't wait while the page is closed. It is in security.txt too") }).prefault({}),
   "days off": z.array(When).max(200).default([]).describe("Days that aren't working days: 12-25 for every year, 2027-03-26 for once"),
   messages: z
     .array(z.strictObject({ kind: z.enum(MESSAGE_KINDS), from: When.optional(), until: When.optional(), text: Words.optional() }).refine((m) => m.text || m.kind === "away" || m.kind === "closed", "needs a text").refine((m) => !m.until || !m.from || m.from.length === m.until.length, "needs a year in both days, or in none").refine((m) => m.kind !== "away" || (m.from && m.until), "needs from and until"))

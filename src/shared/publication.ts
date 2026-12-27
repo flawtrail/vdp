@@ -16,7 +16,10 @@ export function writeKey(name: string, recipient: string, made: string, secret: 
 }
 
 export function readKey(file: string, owner: string): { recipient: string; made: string } {
-  const recipient = /^age1\S+$/m.exec(file)?.[0] ?? "";
+  // age seals for every key in the file, so a second one would be somebody who reads along.
+  const keys = file.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  if (keys.length > 1) throw new Error("key.txt has more than one key in it.");
+  const recipient = keys[0] ?? "";
   const made = /^# made (\d{4}-\d{2}-\d{2})\s*$/m.exec(file)?.[1] ?? "";
   const signature = /^# signed ([0-9a-f]{128})\s*$/m.exec(file)?.[1];
   if (!isRecipient(recipient)) throw new Error("key.txt has no key that reports can be sealed with.");

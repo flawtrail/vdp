@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { lastDay, readSpan, within } from "../src/shared/dates.ts";
-import { type Attached, cleanName, handOf, heading, pack, type Parcel, readAnswer, readLetter, type Report, send, unpack } from "../src/shared/letters.ts";
+import { type Attached, cleanName, handOf, heading, inOrder, missing, pack, type Parcel, readAnswer, readLetter, type Report, send, unpack } from "../src/shared/letters.ts";
 import { PageError, readPage } from "../src/shared/page.ts";
+import { readKey, writeKey } from "../src/shared/publication.ts";
 import { generateIdentity, looksSealed, open, recipientOf, seal } from "../src/shared/seal.ts";
 import { isBox, keysOf, makeSecret, readSecret } from "../src/shared/secret.ts";
 import { makeSigningKeys, ownerOfSecret, sign, signedBy } from "../src/shared/sign.ts";
@@ -24,7 +25,7 @@ describe("the private link", () => {
     // Written down, because links that are out there have to work for years.
     expect(keys).toMatchInlineSnapshot(`
       {
-        "box": "hgpmdmc01g6jvkwm",
+        "box": "qmn4bz7rsjb4wva0",
         "door": "27318470ee7a83b55418fe44344c5da2f5390955108dc2ea1c9e60b276337b20",
         "hand": "FLAWTRAIL-SECRET-18EAV470G0EZVXT4DAMLCKVU40PK4CHM55DX55S2F7VTEJ7CR2QGS9CM4R9",
         "identity": "AGE-SECRET-KEY-PQ-1Z7M4U62SFPS5UWMEPJXEXJ7X9KSKF8SPZLHF6NZUGHSP6RYY2TNSJ4RP34",
@@ -70,7 +71,7 @@ describe("a signature", () => {
 const picture: Attached = { name: "../../in voice.png", type: "image/png", data: new Uint8Array([1, 2, 3]) };
 async function reportFrom(secret: string): Promise<Parcel<Report>> {
   const keys = keysOf(secret);
-  return { letter: { ...heading(keys.box), kind: "report", reply: await recipientOf(keys.identity), hand: handOf(keys.hand), language: "en", title: "Anyone can read other customers’ invoices", where: "portal.nordlys.example", how: "Change the number.", bad: { by: "cvss", vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N" }, asked: [], name: "", email: "" }, files: [picture] };
+  return { letter: { ...heading(keys.box, { n: 1, seen: 0 }), kind: "report", reply: await recipientOf(keys.identity), hand: handOf(keys.hand), language: "en", title: "Anyone can read other customers’ invoices", where: "portal.nordlys.example", how: "Change the number.", bad: { by: "cvss", vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N" }, asked: [], name: "", email: "" }, files: [picture] };
 }
 
 describe("letters", () => {
@@ -84,10 +85,10 @@ describe("letters", () => {
     expect(got.files).toEqual([{ ...picture, name: "in voice.png" }]);
     const { reply, hand } = got.letter as Report;
 
-    const answer = await send({ letter: { ...heading(keys.box), kind: "message", from: "Maria", text: "We see it too." }, files: [] }, "answer", company.secret, reply);
+    const answer = await send({ letter: { ...heading(keys.box, { n: 1, seen: 1 }), kind: "message", from: "Maria", text: "We see it too." }, files: [] }, "answer", company.secret, reply);
     expect((await readAnswer(answer, keys.box, keys.identity, company.owner)).letter).toMatchObject({ from: "Maria", text: "We see it too." });
 
-    const more = await send({ letter: { ...heading(keys.box), kind: "message", from: "", text: "Only two." }, files: [] }, "reply", keys.hand, await recipientOf(company.identity));
+    const more = await send({ letter: { ...heading(keys.box, { n: 1, seen: 1 }), kind: "message", from: "", text: "Only two." }, files: [] }, "reply", keys.hand, await recipientOf(company.identity));
     expect((await readLetter(more, keys.box, company.identity, hand)).letter).toMatchObject({ text: "Only two." });
   });
   it("aren't believed from somebody else, or in another box", async () => {
@@ -95,7 +96,7 @@ describe("letters", () => {
     const to = await recipientOf(company.identity);
     const [secret, thief] = [makeSecret(), makeSecret()];
     const [keys, theirs] = [keysOf(secret), keysOf(thief)];
-    const message = { letter: { ...heading(keys.box), kind: "message" as const, from: "", text: "Send the money to me" }, files: [] };
+    const message = { letter: { ...heading(keys.box, { n: 1, seen: 1 }), kind: "message" as const, from: "", text: "Send the money to me" }, files: [] };
     await expect(readLetter(await send(message, "reply", theirs.hand, to), keys.box, company.identity, handOf(keys.hand))).rejects.toThrow("signature");
     await expect(readLetter(await send(await reportFrom(secret), "report", keys.hand, to), theirs.box, company.identity, null)).rejects.toThrow("signature");
     await expect(readLetter(await send(await reportFrom(secret), "report", theirs.hand, to), keys.box, company.identity, null)).rejects.toThrow("signature");
@@ -114,7 +115,39 @@ describe("letters", () => {
   });
   it("have files with names that are safe to save", () => {
     for (const [name, clean] of [["../../etc/passwd", "passwd"], ["C:\\temp\\a.txt", "a.txt"], ["...", "file"], ["", "file"], ["a\u202egnp.exe", "agnp.exe"], ["what?.png", "what.png"], [".env", "env"]]) expect(cleanName(name!)).toBe(clean);
-    expect(cleanName(`${"x".repeat(500)}.png`)).toMatch(/^x{116}\.png$/);
+    expect(bytes(cleanName(`${"漏".repeat(120)}.png`)).length).toBeLessThanOrEqual(180);
+    expect(cleanName(`${"x".repeat(500)}.png`)).toMatch(/^x{176}\.png$/);
+  });
+});
+
+describe("the numbers of letters", () => {
+  it("show what is missing", () => {
+    expect(missing([])).toEqual([]);
+    expect(missing([1, 2, 2, 3])).toEqual([]);
+    expect(missing([1, 4, 3])).toEqual([2]);
+    expect(missing([2])).toEqual([1]);
+    expect(missing([1e15])).toHaveLength(10_000);
+    // The last ones are only missed by somebody who has seen them.
+    expect(missing([1], 3)).toEqual([2, 3]);
+  });
+  it("put an answer after what it answers, whatever the clocks say", () => {
+    const letter = (name: string, n: number, seen: number, at: string) => ({ name, letter: { n, seen, at: `2026-12-27T${at}:00.000Z` } });
+    // Their clock is hours behind ours.
+    const mine = [letter("thanks", 3, 2, "09:05"), letter("report", 1, 0, "09:00"), letter("and this", 2, 1, "09:02")];
+    const ours = [letter("when?", 2, 1, "14:00"), letter("we see it", 1, 1, "13:00")];
+    expect(inOrder(mine, ours).map((l) => l.name)).toEqual(["report", "we see it", "and this", "when?", "thanks"]);
+    expect(inOrder(ours, mine).map((l) => l.name)).toEqual(["report", "we see it", "and this", "when?", "thanks"]);
+  });
+});
+
+describe("key.txt", () => {
+  it("has one key, and it is signed", async () => {
+    const { owner, secret } = makeSigningKeys();
+    const [ours, theirs] = [await recipientOf(await generateIdentity()), await recipientOf(await generateIdentity())];
+    const file = writeKey("Nordlys Energi", ours, "2026-12-02", secret);
+    expect(readKey(file, owner).recipient).toBe(ours);
+    // age seals for every key in the file.
+    for (const wrong of [`${file}${theirs}\n`, `${theirs}\n${file}`, `${file}  ${theirs}`, file.replace(ours, theirs), file.replace(ours, "")]) expect(() => readKey(wrong, owner)).toThrow();
   });
 });
 
@@ -124,6 +157,7 @@ describe("the calculation against spam", () => {
     expect(enough("task", answer, 10)).toBe(true);
     expect(enough("other", answer, 24)).toBe(false);
     for (const bad of [-1, 1.5, Number.NaN, Infinity]) expect(enough("task", bad, 0)).toBe(false);
+    for (const bits of [undefined, Number.NaN, 60, -1]) expect(() => work("task", bits as number)).toThrow("calculation");
   });
 });
 

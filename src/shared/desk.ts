@@ -3,7 +3,8 @@
 import { bytesToHex, hexToBytes, randomBytes } from "@noble/hashes/utils.js";
 import * as z from "zod";
 import { hash, utf8 } from "./bytes.ts";
-import { sign, signedBy } from "./sign.ts";
+import { isBox } from "./secret.ts";
+import { type Purpose, sign, signedBy } from "./sign.ts";
 
 /** How far two clocks may be apart. */
 export const MINUTES = 5;
@@ -22,9 +23,12 @@ export class Doorkeeper {
   #seen = new Map<string, number>();
   #owner: string;
   #address: string;
-  constructor(owner: string, address: string) {
+  #check: typeof signedBy;
+  /** `check` can be a faster one than the browser's: anybody can make us look at a signature. */
+  constructor(owner: string, address: string, check: (owner: string, purpose: Purpose, about: string, content: Uint8Array, signature: Uint8Array) => boolean = signedBy) {
     this.#owner = owner;
     this.#address = address;
+    this.#check = check;
   }
   /** Says no before anything is read. What comes back is the hash that the content has to have. */
   lets(header: string | undefined, method: string, path: string, now = Date.now()): string | null {
@@ -32,14 +36,16 @@ export class Doorkeeper {
     if (!m) return null;
     const [, at, once, content, signed] = m as unknown as [string, string, string, string, string];
     if (!(Math.abs(now - Date.parse(at)) <= MINUTES * 60_000) || this.#seen.has(once)) return null;
-    if (!signedBy(this.#owner, "desk", `${this.#address} ${about(method, path, at, once)}`, utf8(content), hexToBytes(signed))) return null;
+    if (!this.#check(this.#owner, "desk", `${this.#address} ${about(method, path, at, once)}`, utf8(content), hexToBytes(signed))) return null;
     for (const [old, time] of this.#seen) if (now - time > 2 * MINUTES * 60_000) this.#seen.delete(old);
     this.#seen.set(once, now);
     return content;
   }
 }
 
-export const Waiting = z.object({ box: z.string(), number: z.string(), id: z.string(), at: z.string(), size: z.number(), first: z.boolean() });
+/** The desk takes these from a server that somebody may have taken over, so they can't be just anything. */
+export const NUMBER = /^[A-Z][A-Z0-9]{0,7}-\d{4}-\d{3,9}$/;
+export const Waiting = z.object({ box: z.string().refine(isBox), number: z.string().regex(NUMBER), id: z.uuid(), at: z.iso.datetime(), size: z.number(), first: z.boolean() });
 export type Waiting = z.infer<typeof Waiting>;
-export const Status = z.object({ version: z.string(), address: z.string(), key: z.string(), published: z.string().nullable(), waiting: z.array(Waiting) });
+export const Status = z.object({ version: z.string().max(100), address: z.string().max(300), key: z.string().max(10_000), published: z.iso.datetime().nullable(), waiting: z.array(Waiting) });
 export type Status = z.infer<typeof Status>;
