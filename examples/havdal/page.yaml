@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=../../page.schema.json
+# An invented municipality: Norwegian first, square and plain, and closed for new reports.
+name: Havdal kommune
+address: http://localhost:8080
+languages: [nb, en]
+team: { nb: IT-sikkerhet, en: IT security }
+reference: HK
+time zone: Europe/Oslo
+
+look:
+  colour: "#1f4e79"
+  top: white
+  seal: "#1f4e79"
+  headings: IBM Plex Sans
+  text: IBM Plex Sans
+  corners: 2
+  dark: false
+
+promise:
+  first answer: 5 working days
+  news: 3 weeks
+
+test:
+  - what: minside.havdal.example
+  - what: skole.havdal.example
+  - what: { nb: Vannverket, en: The waterworks }
+    allowed: false
+
+form:
+  severity: [words]
+
+contact:
+  phone: "+47 71 00 00 00"

@@ -1,0 +1,75 @@
+# yaml-language-server: $schema=../../page.schema.json
+# An invented power company, with everything that a page can have.
+name: Nordlys Energi
+address: http://localhost:8080
+languages: [en, nb]
+team: { en: security team, nb: sikkerhetsteamet }
+reference: NE
+time zone: Europe/Oslo
+
+look:
+  colour: "#0f3d36"
+  second: "#36b98a"
+  headings: Manrope
+  corners: 9
+
+promise:
+  first answer: { critical: 24 hours, high: 3 working days, medium: 3 working days, low: 3 working days }
+  news: 2 weeks
+  fixed:
+    critical: 7 days
+    high: 30 days
+    medium: 90 days
+    low: { en: The next version, nb: Neste versjon }
+
+rules:
+  may:
+    - { en: "Test everything that is marked **Yes, please**", nb: "Teste alt som er merket **Ja, gjerne**" }
+    - { en: Make as many test users as you need, nb: Lage så mange testbrukere du trenger }
+    - { en: "Look at one record of somebody else, to show that it can be done", nb: "Se på én oppføring som tilhører andre, for å vise at det går" }
+    - { en: Use tools that send up to 10 requests a second, nb: Bruke verktøy som sender opptil 10 forespørsler i sekundet }
+  may not:
+    - { en: "Take, change or delete what belongs to others", nb: "Ta, endre eller slette det som tilhører andre" }
+    - { en: Make anything stop working, nb: Få noe til å slutte å virke }
+    - { en: "Trick our people or customers, or walk into our buildings", nb: "Lure de ansatte eller kundene våre, eller gå inn i bygningene våre" }
+    - { en: Go on when you see personal data. Stop there and write to us, nb: Fortsette når du ser personopplysninger. Stopp der og skriv til oss }
+  not counted:
+    - { en: Missing headers with no way to use it, nb: Manglende headere som ikke kan utnyttes }
+    - { en: "Old versions, without a hole that works here", nb: "Gamle versjoner, uten et hull som virker her" }
+    - { en: Lists straight from a scanner, nb: Lister rett fra en skanner }
+    - { en: "SPF, DKIM and DMARC on domains without email", nb: "SPF, DKIM og DMARC på domener uten e-post" }
+  safe harbour:
+    en: We see what you do as allowed. We take no legal steps against anybody who follows the rules on this page. If you are unsure whether something is allowed, ask us first.
+    nb: Vi ser på det du gjør som tillatt. Vi går ikke rettslig til verks mot noen som følger reglene på denne siden. Er du usikker på om noe er lov, så spør oss først.
+  telling others: 90 days
+  changed: 2026-12-02
+
+test:
+  - what: portal.nordlys.example
+    note: { en: Make a test user with the postcode 0000. It gets invoices that aren’t real., nb: Lag en testbruker med postnummer 0000. Den får fakturaer som ikke er ekte. }
+  - what: api.nordlys.example
+    note: { en: The description is at /docs. The same test user works here., nb: Beskrivelsen ligger på /docs. Den samme testbrukeren virker her. }
+  - what: { en: The app Nordlys Hjem, nb: Appen Nordlys Hjem }
+    note: { en: "iPhone and Android, the newest version.", nb: "iPhone og Android, nyeste versjon." }
+  - what: { en: Meters in people’s homes, nb: Målere hjemme hos folk }
+    note: { en: They can turn off the power for somebody who needs it., nb: De kan slå av strømmen for noen som trenger den. }
+    allowed: false
+
+form:
+  ask:
+    - question: { en: Did you see anybody’s personal data?, nb: Så du personopplysninger om noen? }
+      why: { en: We have 72 hours to tell the authorities., nb: Vi har 72 timer på å si fra til myndighetene. }
+      answers: [{ en: "Yes", nb: Ja }, { en: "No", nb: Nei }, { en: I don’t know, nb: Vet ikke }]
+
+contact:
+  email: security@nordlys.example
+  phone: "+47 22 00 00 00"
+
+days off: [01-01, 05-01, 05-17, 12-24, 12-25, 12-26, 12-31]
+messages:
+  - kind: away
+    from: 12-22
+    until: 01-04
+    text:
+      en: "**Christmas until {end}.** We look every day for reports about something that can hurt people. Everybody else hears from us by {next answer}."
+      nb: "**Jul til {end}.** Vi ser hver dag etter rapporter om noe som kan skade folk. Alle andre hører fra oss innen {next answer}."

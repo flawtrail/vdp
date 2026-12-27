@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=../../page.schema.json
+#
+# Your page. Change what you like, and send it with `pnpm desk publish`.
+# Everything that isn't here is left out: the page promises nothing that you haven't written.
+name: Example
+address: https://security.example.com
+languages: [en]
+reference: VR # reports are called VR-2027-001
+time zone: UTC
+
+look:
+  colour: "#1f3a5f" # the rest follows from this one
+  top: colour # or white, or picture
+  headings: Inter
+  corners: 8
+
+promise:
+  first answer: 5 working days
+  news: 2 weeks
+
+rules:
+  may:
+    - Test everything that is marked **Yes, please**
+    - Make the test users that you need
+    - Look at one record of somebody else, to show that it can be done
+  may not:
+    - Take, change or delete what belongs to others
+    - Make anything stop working
+    - Trick our people or customers, or walk into our buildings
+    - Go on when you see personal data. Stop there and write to us
+  telling others: 90 days
+  # A promise that you won't take legal steps makes people dare to write. Let a lawyer read it first.
+  # safe harbour: We see what you do as allowed, and take no legal steps against anybody who follows these rules.
+
+test:
+  - what: www.example.com
+  - what: Our suppliers
+    note: They have pages of their own.
+    allowed: false
+
+form:
+  severity: [words, cvss 4.0, cvss 3.1]
+
+# messages:
+#   - kind: away
+#     from: 12-22
+#     until: 01-04 # every year

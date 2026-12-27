@@ -1,0 +1,3 @@
+# Only what needs it may run a script of its own when it is installed.
+allowBuilds:
+  esbuild: true
