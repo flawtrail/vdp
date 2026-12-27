@@ -18,9 +18,9 @@ jobs:
         with: { node-version: 24, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - run: pnpm test
       - name: page.schema.json is the one that the code makes
         run: pnpm build && git diff --exit-code page.schema.json
+      - run: pnpm test
       - run: pnpm test:browser
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

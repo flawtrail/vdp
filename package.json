@@ -14,8 +14,8 @@
     "start": "node src/server/main.ts",
     "dev": "node scripts/dev.ts",
     "desk": "node src/desk/main.ts",
-    "test": "vitest run",
-    "test:browser": "playwright test",
+    "test": "node scripts/build.ts && vitest run",
+    "test:browser": "node scripts/build.ts && playwright test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

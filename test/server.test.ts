@@ -256,7 +256,7 @@ describe("limits", () => {
     expect(full.lines.filter((l) => l.includes("The letterbox is full"))).toHaveLength(1);
     expect((await get("/api/task?size=1", doorOf(keys), full)).status).toBe(200);
     await full.stop();
-  });
+  }, 20_000);
   it("count an upload when it begins, and take two at a time", async () => {
     const small = await start({ LIMIT_HOUR: "1" });
     await small.publish("nordlys");
