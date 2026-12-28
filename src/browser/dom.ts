@@ -1,6 +1,7 @@
 // Small helpers. Everything on the page is made of elements and text: the browser is told to
 // refuse HTML that comes from a string, so what somebody wrote can never become code.
 import type { Facts } from "../server/pages.ts";
+import { ICONS, iconAttributes, type IconName } from "../shared/icons.ts";
 import { fill, pieces } from "../shared/words.ts";
 
 export const facts = JSON.parse(document.getElementById("facts")!.textContent) as Facts;
@@ -25,16 +26,17 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props =
 /** A text of ours with **bold** and links in it. */
 export const rich = (text: string): Node[] => pieces(text).map((p) => (p.kind === "bold" ? el("strong", {}, p.text) : p.kind === "link" ? el("a", { href: p.to, rel: "noreferrer" }, p.text) : document.createTextNode(p.text)));
 
-const PATHS: Record<string, string> = { copy: "M9 9h11v11H9zM15 5V4H4v11h1", save: "M12 3v12M7 11l5 5 5-5M4 20h16", letter: "M3 5h18v14H3zM3 7l9 7 9-7", close: "M6 6l12 12M18 6 6 18" };
-export function icon(name: keyof typeof PATHS, size = 18): SVGElement {
+export function icon(name: IconName, size = 16): SVGElement {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
-  for (const [k, v] of Object.entries({ class: "icon", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, String(v));
+  for (const [k, v] of Object.entries(iconAttributes(size))) svg.setAttribute(k, String(v));
   const path = document.createElementNS(ns, "path");
-  path.setAttribute("d", PATHS[name]!);
+  path.setAttribute("d", ICONS[name]);
   svg.append(path);
   return svg;
 }
+export const notice = (text: string, danger = false) => el("div", { class: `sk-notice${danger ? " sk-notice-danger" : ""}` }, icon("warning"), el("p", {}, text));
+export const optional = () => el("small", {}, ` ${words.form.optional}`);
 
 export function sizeText(bytes: number): string {
   const number = (n: number, most: number) => new Intl.NumberFormat(facts.language, { maximumFractionDigits: most }).format(n);
@@ -50,7 +52,7 @@ export function save(name: string, data: Uint8Array | string, type: string): voi
 }
 
 /** A row of choices where one is chosen. */
-export function choice(name: string, options: [value: string, label: string][], chosen: string | undefined, label: string, on: (value: string) => void): HTMLDivElement {
-  return el("div", { class: "choice", role: "radiogroup", "aria-label": label }, ...options.map(([value, text]) => el("label", {}, el("input", { type: "radio", name, value, checked: value === chosen, onchange: () => on(value) }), el("span", {}, text))));
+export function choice(name: string, options: [value: string, label: string][], chosen: string | undefined, label: string, on: (value: string) => void, size = "full"): HTMLDivElement {
+  return el("div", { class: `sk-segmented sk-segmented-${size}`, role: "radiogroup", "aria-label": label }, ...options.map(([value, text]) => el("label", { class: "sk-segmented-item" }, el("input", { type: "radio", name, value, checked: value === chosen, onchange: () => on(value) }), text)));
 }
 export const pause = (ms = 0) => new Promise<void>((done) => setTimeout(done, ms));

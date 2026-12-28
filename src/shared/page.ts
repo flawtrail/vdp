@@ -6,7 +6,12 @@ import * as z from "zod";
 import { type Period, readSpan } from "./dates.ts";
 import { SEVERITIES } from "./letters.ts";
 
-export const FONTS = ["Inter", "Manrope", "Hanken Grotesk", "IBM Plex Sans"] as const;
+// The same choices as in Flawtrail under Settings, Appearance. They stand here too, because this file
+// runs without being bundled; test/theme.test.ts compares them with the package's.
+export const TONES = ["cool", "neutral", "warm", "tinted"] as const;
+export const MENUS = ["colour", "light", "dark"] as const;
+export const CORNERS = ["sharp", "standard", "round"] as const;
+export const TYPEFACES = ["Schibsted Grotesk", "Inter", "IBM Plex Sans", "Source Sans 3", "Manrope", "Hanken Grotesk", "Source Serif 4", "Lora"] as const;
 export const LANGUAGE_CODE = /^[a-z]{2,3}(-[A-Z]{2})?$/;
 
 const Line = z.string().trim().min(1).max(5000);
@@ -17,7 +22,7 @@ export type Words = z.infer<typeof Words>;
 const Colour = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'has to be a colour like "#0f3d36", with quotation marks');
 const When = z.string().regex(/^(\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, "has to be a day: 2026-12-22 for once, 12-22 for every year");
 const Span = z.string().refine((s) => readSpan(s), "has to be a time like 3 working days, 7 days or 2 weeks");
-const Question = z.strictObject({ question: Words, why: Words.optional(), answers: z.array(Words).min(2).max(6).optional() });
+const Question = z.strictObject({ question: Words, help: Words.optional(), options: z.array(Words).min(2).max(6).optional() });
 /** A file beside page.yaml. */
 const Beside = z.string().regex(/^[\w-][\w.-]{0,100}\.(svg|png|jpg|jpeg|webp|avif)$/i, "has to be the name of a picture beside this file");
 
@@ -40,51 +45,47 @@ export const Page = z.strictObject({
   }, "has to be a time zone like Europe/Oslo"),
   look: z
     .strictObject({
-      colour: Colour.default("#1f3a5f").describe("The rest follows from this one"),
-      second: Colour.optional().describe("For small details"),
-      seal: Colour.optional().describe("The wax on the envelope"),
-      top: z.enum(["colour", "white", "picture"]).default("colour").describe("What is behind the title"),
-      picture: Beside.optional().describe("With top: picture"),
-      logo: Beside.optional().describe("logo.svg is found by itself"),
-      "name beside logo": z.boolean().default(true).describe("Turn it off if the name is a part of the logo"),
-      mark: Beside.optional().describe("What is pressed into the wax: a picture in one colour on nothing. mark.svg is found by itself. Without one, it is the first letter of the name"),
-      headings: z.enum(FONTS).default("Inter"),
-      text: z.enum(FONTS).default("Inter"),
-      corners: z.number().int().min(0).max(24).default(8).describe("How round, in pixels"),
-      dark: z.boolean().default(true).describe("Whether the page is dark for people who have that turned on"),
+      colour: Colour.default("#6046d8").describe("Your colour. Buttons, links and the menu follow from it"),
+      tone: z.enum(TONES).default("cool").describe("The greys"),
+      menu: z.enum(MENUS).default("light").describe("The bar at the top: in your colour, light or dark"),
+      corners: z.enum(CORNERS).default("standard"),
+      typeface: z.enum(TYPEFACES).optional().describe("One for everything. Without it, text is Inter and headings are Manrope"),
+      logo: Beside.optional().describe("logo.svg is found automatically"),
+      "name beside logo": z.boolean().default(true).describe("Turn it off if the logo already has the name in it"),
+      dark: z.boolean().default(true).describe("Follow the visitor's dark mode"),
     })
     .prefault({}),
   front: z.strictObject({ title: Words.optional(), text: Words.optional() }).prefault({}),
-  promise: z
+  response: z
     .strictObject({
-      "first answer": z.union([Span, bySeverity(Span).refine((s) => Object.keys(s).length, "needs at least one")]).optional().describe("How soon somebody answers. Left out, the page promises nothing"),
-      news: Span.optional().describe("How often people hear from you after that"),
-      fixed: bySeverity(z.union([Span, Words])).optional().describe("How fast, by how bad it is"),
-      reward: Words.optional().describe("What you pay. Left out, the page says that you don't"),
-      more: z.array(z.strictObject({ title: Words, text: Words })).max(6).default([]).describe("Other promises"),
+      first: z.union([Span, bySeverity(Span).refine((s) => Object.keys(s).length, "needs at least one")]).optional().describe("Time to first response, for all reports or for each severity"),
+      updates: Span.optional().describe("How often the reporter hears from you after that"),
+      fixed: bySeverity(z.union([Span, Words])).optional().describe("Time to fix, for each severity"),
     })
     .prefault({}),
-  rules: z
+  reward: Words.optional().describe("What you pay. Left out, the page says that you don't pay for reports"),
+  commitments: z.array(z.strictObject({ title: Words, text: Words })).max(6).default([]).describe("Anything else you promise"),
+  policy: z
     .strictObject({
-      may: z.array(Words).max(20).optional(),
-      "may not": z.array(Words).max(20).optional(),
-      "not counted": z.array(Words).max(30).optional().describe("What comes often and rarely hurts anybody"),
-      "safe harbour": Words.optional().describe("What you promise those who follow the rules. Let a lawyer read it"),
-      "telling others": z.union([Span, Words]).optional().describe("How long people wait before they write about it"),
-      changed: z.iso.date().optional(),
+      allowed: z.array(Words).max(20).optional(),
+      "not allowed": z.array(Words).max(20).optional(),
+      "not accepted": z.array(Words).max(30).optional().describe("Common reports that are rarely a real risk"),
+      "safe harbour": Words.optional().describe("What you promise people who follow the policy. Have a lawyer read it"),
+      disclosure: z.union([Span, Words]).optional().describe("How long people wait before they publish"),
+      updated: z.iso.date().optional(),
     })
     .prefault({}),
-  test: z.array(z.strictObject({ what: Words, note: Words.optional(), allowed: z.boolean().default(true) })).max(100).default([]).describe("What people may test, and what not"),
+  scope: z.array(z.strictObject({ asset: Words, note: Words.optional(), "in scope": z.boolean().default(true) })).max(100).default([]).describe("What people may test, and what they may not"),
   form: z
     .strictObject({
-      severity: z.array(z.enum(["words", "cvss 4.0", "cvss 3.1"])).default(["words", "cvss 4.0", "cvss 3.1"]).describe("How people can say how bad it is. They can always say that they aren't sure"),
-      ask: z.array(z.union([Words, Question])).max(10).default([]).describe("Your own questions"),
-      email: z.boolean().default(false).describe("Whether people can leave an address for a note that there is an answer. Flawtrail sends it"),
-      "largest report": z.number().int().min(1).max(200).default(25).describe("With its files, in megabytes"),
+      severity: z.array(z.enum(["level", "cvss 4.0", "cvss 3.1"])).default(["level", "cvss 4.0", "cvss 3.1"]).describe("How people can rate the severity. They can always leave it out"),
+      questions: z.array(z.union([Words, Question])).max(10).default([]).describe("Your own questions"),
+      email: z.boolean().default(false).describe("Lets people leave an address for a notification when you reply. Flawtrail sends it"),
+      "max size": z.number().int().min(1).max(200).default(25).describe("Of a report with its attachments, in MB"),
     })
     .prefault({}),
-  contact: z.strictObject({ email: z.email().optional(), phone: Line.max(60).optional().describe("For what can't wait while the page is closed. It is in security.txt too") }).prefault({}),
-  "days off": z.array(When).max(200).default([]).describe("Days that aren't working days: 12-25 for every year, 2027-03-26 for once"),
+  contact: z.strictObject({ email: z.email().optional(), phone: Line.max(60).optional().describe("For emergencies while the page is closed. It is in security.txt too") }).prefault({}),
+  holidays: z.array(When).max(200).default([]).describe("Days that aren't working days: 12-25 for every year, 2027-03-26 for once"),
   messages: z
     .array(z.strictObject({ kind: z.enum(MESSAGE_KINDS), from: When.optional(), until: When.optional(), text: Words.optional() }).refine((m) => m.text || m.kind === "away" || m.kind === "closed", "needs a text").refine((m) => !m.until || !m.from || m.from.length === m.until.length, "needs a year in both days, or in none").refine((m) => m.kind !== "away" || (m.from && m.until), "needs from and until"))
     .max(30)
@@ -129,15 +130,14 @@ export function readPage(yaml: string): Page {
   try {
     content = doc.toJS({ maxAliasCount: 0 });
   } catch {
-    throw new PageError(["The file uses & and *, which the page doesn't follow. Write the text out in each place."]);
+    throw new PageError(["YAML aliases (& and *) aren't supported. Write the text out in each place."]);
   }
   const read = Page.safeParse(content);
   if (!read.success) throw new PageError(read.error.issues.flatMap((i) => explain(i)).slice(0, 10));
   const page = read.data;
   const known = new Set(page.languages);
   const lost = [...languagesIn(page)].filter((l) => !known.has(l));
-  if (lost.length) throw new PageError([`There are texts in ${lost.join(", ")}, but languages only has ${page.languages.join(", ")}.`]);
-  if (page.look.top === "picture" && !page.look.picture) throw new PageError(["look.top is picture, so look.picture has to name one."]);
+  if (lost.length) throw new PageError([`There are texts in ${lost.join(", ")}, but only ${page.languages.join(", ")} is listed under languages.`]);
   return page;
 
   function where(path: PropertyKey[]): string {
@@ -153,12 +153,12 @@ export function readPage(yaml: string): Page {
       const closest = issue.errors.toSorted((a, b) => (b[0]?.path.length ?? 0) - (a[0]?.path.length ?? 0))[0];
       if (closest?.[0]?.path.length) return closest.flatMap((x) => explain({ ...x, path: [...issue.path, ...x.path] } as z.core.$ZodIssue));
       const own = issue.errors.flat().find((x) => x.code === "custom" || x.code === "invalid_format");
-      return [`${where(issue.path)}${issue.path.join(".")} ${own?.message ?? "isn't written in a way the page knows"}`];
+      return [`${where(issue.path)}${issue.path.join(".")} ${own?.message ?? "isn't valid"}`];
     }
     if (issue.code === "unrecognized_keys")
       return issue.keys.map((key) => {
         const meant = names(issue.path).find((n) => near(n, key));
-        return `${where([...issue.path, key])}${[...issue.path, key].join(".")} isn't something the page knows${meant ? `. Did you mean ${meant}?` : ""}`;
+        return `${where([...issue.path, key])}${[...issue.path, key].join(".")} isn't a known setting${meant ? `. Did you mean ${meant}?` : ""}`;
       });
     const missing = issue.code === "invalid_type" && doc.getIn(issue.path as string[]) === undefined;
     const said = missing ? "is missing" : issue.message.replace(/^Invalid input: expected (\w+), received (\w+)$/, "has to be a $1, not a $2").replace(/^Invalid option: expected one of /, "has to be one of ");
@@ -167,9 +167,9 @@ export function readPage(yaml: string): Page {
 }
 
 /** A question of the company's own is a text, or a text with more around it. */
-export const questionOf = (a: Page["form"]["ask"][number]): z.infer<typeof Question> => (typeof a === "object" && "question" in a ? (a as z.infer<typeof Question>) : { question: a });
+export const questionOf = (a: Page["form"]["questions"][number]): z.infer<typeof Question> => (typeof a === "object" && "question" in a ? (a as z.infer<typeof Question>) : { question: a });
 
-const TEXTS = ["team", "front", "promise", "rules", "test", "form", "messages"] as const;
+const TEXTS = ["team", "front", "response", "reward", "commitments", "policy", "scope", "form", "messages"] as const;
 /** Every language that there is a text in. */
 function languagesIn(page: Page): Set<string> {
   const out = new Set<string>();

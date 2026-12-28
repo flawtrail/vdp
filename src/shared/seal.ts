@@ -11,7 +11,7 @@ const RECIPIENT = /^age1pq1[02-9ac-hj-np-z]{1900,2000}$/;
 export const isRecipient = (text: string): boolean => RECIPIENT.test(text);
 
 export async function seal(content: Uint8Array, recipient: string): Promise<Uint8Array> {
-  if (!isRecipient(recipient)) throw new Error("That isn't a key to seal with.");
+  if (!isRecipient(recipient)) throw new Error("That isn't an age public key.");
   const e = new Encrypter();
   e.addRecipient(recipient);
   return e.encrypt(content);

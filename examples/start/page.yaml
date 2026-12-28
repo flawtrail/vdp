@@ -1,45 +1,44 @@
 # yaml-language-server: $schema=../../page.schema.json
 #
-# Your page. Change what you like, and send it with `pnpm desk publish`.
-# Everything that isn't here is left out: the page promises nothing that you haven't written.
+# Your page. Change what you like, and publish it with `pnpm desk publish`.
+# What you leave out isn't on the page, so it promises nothing that you haven't written.
 name: Example
 address: https://security.example.com
 languages: [en]
-reference: VR # reports are called VR-2027-001
+reference: VR # reports get numbers like VR-2027-001
 time zone: UTC
 
 look:
-  colour: "#1f3a5f" # the rest follows from this one
-  top: colour # or white, or picture
-  headings: Inter
-  corners: 8
+  colour: "#1f3a5f" # buttons and links follow from it, in light and dark
+  menu: light # or colour, or dark
+  corners: standard # or sharp, or round
 
-promise:
-  first answer: 5 working days
-  news: 2 weeks
+response:
+  first: 5 working days
+  updates: 2 weeks
 
-rules:
-  may:
-    - Test everything that is marked **Yes, please**
-    - Make the test users that you need
-    - Look at one record of somebody else, to show that it can be done
-  may not:
-    - Take, change or delete what belongs to others
-    - Make anything stop working
-    - Trick our people or customers, or walk into our buildings
-    - Go on when you see personal data. Stop there and write to us
-  telling others: 90 days
-  # A promise that you won't take legal steps makes people dare to write. Let a lawyer read it first.
-  # safe harbour: We see what you do as allowed, and take no legal steps against anybody who follows these rules.
+policy:
+  allowed:
+    - Test everything that is marked **In scope**
+    - Create the test users you need
+    - Open one record that belongs to someone else, to prove that it’s possible
+  not allowed:
+    - Copy, change or delete other people’s data
+    - Denial of service, or anything else that can take a system down
+    - Phishing, social engineering or physical attacks
+    - Continue after you see personal data. Stop and report it
+  disclosure: 90 days
+  # People report more when they know that they won't be sued. Have a lawyer read this first.
+  # safe harbour: We consider research that follows this policy to be authorised, and won't take legal action against you.
 
-test:
-  - what: www.example.com
-  - what: Our suppliers
-    note: They have pages of their own.
-    allowed: false
+scope:
+  - asset: www.example.com
+  - asset: Our suppliers
+    note: They have policies of their own.
+    in scope: false
 
 form:
-  severity: [words, cvss 4.0, cvss 3.1]
+  severity: [level, cvss 4.0, cvss 3.1]
 
 # messages:
 #   - kind: away

@@ -8,68 +8,66 @@ reference: NE
 time zone: Europe/Oslo
 
 look:
-  colour: "#0f3d36"
-  second: "#36b98a"
-  headings: Manrope
-  corners: 9
+  colour: "#0f5c4d"
+  menu: colour
 
-promise:
-  first answer: { critical: 24 hours, high: 3 working days, medium: 3 working days, low: 3 working days }
-  news: 2 weeks
+response:
+  first: { critical: 24 hours, high: 3 working days, medium: 3 working days, low: 3 working days }
+  updates: 2 weeks
   fixed:
     critical: 7 days
     high: 30 days
     medium: 90 days
-    low: { en: The next version, nb: Neste versjon }
+    low: { en: Next release, nb: Neste versjon }
 
-rules:
-  may:
-    - { en: "Test everything that is marked **Yes, please**", nb: "Teste alt som er merket **Ja, gjerne**" }
-    - { en: Make as many test users as you need, nb: Lage så mange testbrukere du trenger }
-    - { en: "Look at one record of somebody else, to show that it can be done", nb: "Se på én oppføring som tilhører andre, for å vise at det går" }
-    - { en: Use tools that send up to 10 requests a second, nb: Bruke verktøy som sender opptil 10 forespørsler i sekundet }
-  may not:
-    - { en: "Take, change or delete what belongs to others", nb: "Ta, endre eller slette det som tilhører andre" }
-    - { en: Make anything stop working, nb: Få noe til å slutte å virke }
-    - { en: "Trick our people or customers, or walk into our buildings", nb: "Lure de ansatte eller kundene våre, eller gå inn i bygningene våre" }
-    - { en: Go on when you see personal data. Stop there and write to us, nb: Fortsette når du ser personopplysninger. Stopp der og skriv til oss }
-  not counted:
-    - { en: Missing headers with no way to use it, nb: Manglende headere som ikke kan utnyttes }
-    - { en: "Old versions, without a hole that works here", nb: "Gamle versjoner, uten et hull som virker her" }
-    - { en: Lists straight from a scanner, nb: Lister rett fra en skanner }
-    - { en: "SPF, DKIM and DMARC on domains without email", nb: "SPF, DKIM og DMARC på domener uten e-post" }
+policy:
+  allowed:
+    - { en: "Test everything that is marked **In scope**", nb: "Teste alt som er merket **Innenfor**" }
+    - { en: Create as many test users as you need, nb: Lage så mange testbrukere du trenger }
+    - { en: "Open one record that belongs to someone else, to prove that it’s possible", nb: "Åpne én oppføring som tilhører andre, for å vise at det går" }
+    - { en: Use automated tools with up to 10 requests per second, nb: Bruke automatiske verktøy med opptil 10 forespørsler i sekundet }
+  not allowed:
+    - { en: "Copy, change or delete other people’s data", nb: "Kopiere, endre eller slette andres data" }
+    - { en: "Denial of service, or anything else that can take a system down", nb: "Tjenestenektangrep, eller annet som kan ta ned et system" }
+    - { en: "Phishing, social engineering or physical attacks", nb: "Phishing, sosial manipulering eller fysiske angrep" }
+    - { en: Continue after you see personal data. Stop and report it, nb: Fortsette etter at du har sett personopplysninger. Stopp og meld fra }
+  not accepted:
+    - { en: Missing security headers without a working attack, nb: Manglende sikkerhetsheadere uten et angrep som virker }
+    - { en: Outdated software without a working attack, nb: Utdatert programvare uten et angrep som virker }
+    - { en: Scanner output without verification, nb: Resultater fra en skanner som ikke er kontrollert }
+    - { en: "SPF, DKIM and DMARC on domains that don’t send email", nb: "SPF, DKIM og DMARC på domener som ikke sender e-post" }
   safe harbour:
-    en: We see what you do as allowed. We take no legal steps against anybody who follows the rules on this page. If you are unsure whether something is allowed, ask us first.
-    nb: Vi ser på det du gjør som tillatt. Vi går ikke rettslig til verks mot noen som følger reglene på denne siden. Er du usikker på om noe er lov, så spør oss først.
-  telling others: 90 days
-  changed: 2026-12-02
+    en: We consider research that follows this policy to be authorised, and won’t take legal action against you. If you’re unsure whether something is allowed, ask us first.
+    nb: Vi regner testing som følger disse retningslinjene som tillatt, og går ikke rettslig til verks mot deg. Er du usikker på om noe er lov, så spør oss først.
+  disclosure: 90 days
+  updated: 2026-12-02
 
-test:
-  - what: portal.nordlys.example
-    note: { en: Make a test user with the postcode 0000. It gets invoices that aren’t real., nb: Lag en testbruker med postnummer 0000. Den får fakturaer som ikke er ekte. }
-  - what: api.nordlys.example
-    note: { en: The description is at /docs. The same test user works here., nb: Beskrivelsen ligger på /docs. Den samme testbrukeren virker her. }
-  - what: { en: The app Nordlys Hjem, nb: Appen Nordlys Hjem }
-    note: { en: "iPhone and Android, the newest version.", nb: "iPhone og Android, nyeste versjon." }
-  - what: { en: Meters in people’s homes, nb: Målere hjemme hos folk }
-    note: { en: They can turn off the power for somebody who needs it., nb: De kan slå av strømmen for noen som trenger den. }
-    allowed: false
+scope:
+  - asset: portal.nordlys.example
+    note: { en: Sign up with the postcode 0000 to get a test user with example invoices., nb: Registrer deg med postnummer 0000 for å få en testbruker med eksempelfakturaer. }
+  - asset: api.nordlys.example
+    note: { en: Documented at /docs. The same test user works here., nb: Dokumentert på /docs. Den samme testbrukeren virker her. }
+  - asset: { en: Nordlys Hjem for iPhone and Android, nb: Nordlys Hjem for iPhone og Android }
+    note: { en: The latest version., nb: Den nyeste versjonen. }
+  - asset: { en: Smart meters, nb: Strømmålere }
+    note: { en: They can cut the power to people who depend on it., nb: De kan ta strømmen for folk som er avhengige av den. }
+    in scope: false
 
 form:
-  ask:
-    - question: { en: Did you see anybody’s personal data?, nb: Så du personopplysninger om noen? }
-      why: { en: We have 72 hours to tell the authorities., nb: Vi har 72 timer på å si fra til myndighetene. }
-      answers: [{ en: "Yes", nb: Ja }, { en: "No", nb: Nei }, { en: I don’t know, nb: Vet ikke }]
+  questions:
+    - question: { en: Did you see anyone’s personal data?, nb: Så du personopplysninger om noen? }
+      help: { en: We have 72 hours to notify the authorities., nb: Vi har 72 timer på å varsle myndighetene. }
+      options: [{ en: "Yes", nb: Ja }, { en: "No", nb: Nei }, { en: Not sure, nb: Vet ikke }]
 
 contact:
   email: security@nordlys.example
   phone: "+47 22 00 00 00"
 
-days off: [01-01, 05-01, 05-17, 12-24, 12-25, 12-26, 12-31]
+holidays: [01-01, 05-01, 05-17, 12-24, 12-25, 12-26, 12-31]
 messages:
   - kind: away
     from: 12-22
     until: 01-04
     text:
-      en: "**Christmas until {end}.** We look every day for reports about something that can hurt people. Everybody else hears from us by {next answer}."
-      nb: "**Jul til {end}.** Vi ser hver dag etter rapporter om noe som kan skade folk. Alle andre hører fra oss innen {next answer}."
+      en: "**Christmas holiday until {end}.** We still check for critical reports every day. We’ll respond to everything else by {response date}."
+      nb: "**Juleferie til og med {end}.** Vi ser etter kritiske rapporter hver dag. Alt annet svarer vi på innen {response date}."

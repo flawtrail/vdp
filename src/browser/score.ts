@@ -12,7 +12,7 @@ const GROUPS: Record<Version, [title: keyof typeof words.cvss, keys: string[]][]
 type Asked = { ask: string } & Record<string, string>;
 const asked = (version: Version, key: string): Asked => words.cvss[(key === "AC" && version === "3.1" ? "AC31" : key.length === 2 && /^[VS][CIA]$/.test(key) ? key[1]! : key) as "AV"] as Asked;
 
-export const severityTag = (s: Severity) => el("span", { class: `severity ${s}` }, words.severity[s]);
+export const severityTag = (s: Severity) => el("span", { class: `sk-severity sk-severity-${s}` }, words.severity[s]);
 
 export class Score {
   #root: HTMLElement;
@@ -49,8 +49,8 @@ export class Score {
         this.#changed();
       }));
     };
-    const wrong = el("p", { class: "error", role: "alert", hidden: true }, fill(words.pasteBad, { version: VERSIONS.join(", ") }));
-    const paste = el("input", { type: "text", "aria-label": words.paste, placeholder: `CVSS:${version}/AV:N/…`, autocomplete: "off", spellcheck: "false", oninput: () => {
+    const wrong = el("p", { class: "sk-error", role: "alert", hidden: true }, fill(words.pasteBad, { version: VERSIONS.join(", ") }));
+    const paste = el("input", { type: "text", class: "sk-input", "aria-label": words.paste, placeholder: `CVSS:${version}/AV:N/…`, autocomplete: "off", spellcheck: "false", oninput: () => {
       const read = readVector(paste.value);
       const good = !!read && VERSIONS.includes(read.version);
       wrong.hidden = good || !paste.value.trim();
@@ -63,15 +63,14 @@ export class Score {
     this.#root.replaceChildren(
       el(
         "div",
-        { class: "score" },
+        { class: "score panel" },
         el("div", { class: "score-now" }, this.#number, this.#now, VERSIONS.length > 1 && choice("version", VERSIONS.map((v) => [v, v]), version, words.version, (v) => {
           this.#version = v as Version;
           this.#draw();
           this.#changed();
           this.#root.querySelector<HTMLElement>('[name="version"]:checked')?.focus();
-        })),
-        ...GROUPS[version].flatMap(([title, keys]) => [el("h3", {}, words.cvss[title] as string), ...keys.map(metric)]),
-        el("details", {}, el("summary", {}, words.paste), paste, wrong),
+        }, "xs")),
+        el("div", { class: "score-body" }, ...GROUPS[version].flatMap(([title, keys]) => [el("h3", {}, words.cvss[title] as string), ...keys.map(metric)]), el("details", {}, el("summary", {}, words.paste), paste, wrong)),
       ),
     );
     this.#show();

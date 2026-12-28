@@ -13,12 +13,12 @@ export interface Notice {
 
 /** The last day that somebody has to answer by, or null when nothing is promised. */
 export function answerBy(page: Page, from: Day, severity?: Severity): Day | null {
-  const promised = page.promise["first answer"];
+  const promised = page.response.first;
   const text = typeof promised === "string" ? promised : severity ? promised?.[severity] : Object.values(promised ?? {}).at(-1);
   const span = text ? readSpan(text) : null;
   if (!span) return null;
   const away = page.messages.filter((m) => m.kind === "away").map((m) => periodOf(m)!);
-  const free = (day: Day) => page["days off"].some((d) => within({ from: d }, day) && (d.length === 5 || d === day)) || away.some((p) => within(p, day));
+  const free = (day: Day) => page.holidays.some((d) => within({ from: d }, day) && (d.length === 5 || d === day)) || away.some((p) => within(p, day));
   return lastDay(from, span, free);
 }
 
@@ -36,7 +36,7 @@ export function notices(page: Page, words: Locale, language: string, now = new D
       const answer = answerBy(page, day);
       const usual = m.kind === "closed" ? words.message.closed : answer ? words.message.awayAnswer : words.message.away;
       const text = m.text ? say(m.text, language, page.languages[0]!) : usual;
-      return [{ kind: m.kind, until: end, text: fill(text, { ...(end ? { end: dayText(end, language, now) } : {}), ...(answer ? { "next answer": dayText(answer, language, now) } : {}) }) }];
+      return [{ kind: m.kind, until: end, text: fill(text, { ...(end ? { end: dayText(end, language, now) } : {}), ...(answer ? { "response date": dayText(answer, language, now) } : {}) }) }];
     })
     .toSorted((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
 }

@@ -1,5 +1,4 @@
-// Starts a page of its own for a test, with new keys and an empty letterbox in a folder that goes
-// away afterwards.
+// Starts a page of its own for a test, with new keys, in a folder that goes away afterwards.
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";

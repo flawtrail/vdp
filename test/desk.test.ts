@@ -33,7 +33,7 @@ afterAll(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-/** Puts bytes in the letterbox, for the company, as the server does when they come. */
+/** Stores what came for the company, as the server does. */
 const arrived = (sealed: Uint8Array) =>
   site.store.receive(
     (async function* () {
@@ -47,7 +47,7 @@ async function put(keys: Keys, sealed: Uint8Array): Promise<string> {
   else await site.store.create(keys.box, keys.door, both, "2026", "VR");
   return site.store.look(keys.box).number;
 }
-/** Puts a report in the letterbox, as the form does. */
+/** Stores a report, as the form does. */
 async function report(title: string, files: Attached[] = []) {
   const keys = keysOf(makeSecret());
   const letter: Report = { ...heading(keys.box, { n: 1, seen: 0 }), kind: "report", reply: await recipientOf(keys.identity), hand: ownerOfSecret(keys.hand), language: "en", title, where: "portal", how: "Like this", bad: { by: "word", severity: "high" }, asked: [], name: "", email: "" };
@@ -59,7 +59,7 @@ it("makes keys once, and never over old ones", async () => {
   expect(await desk("setup", site.address, "Example", "&", "Co")).toContain(`ADDRESS=${site.address}`);
   const keys = await readFile(join(folder, "keys.json"), "utf8");
   if (process.platform !== "win32") expect((await stat(join(folder, "keys.json"))).mode & 0o777).toBe(0o600);
-  expect(await desk("setup", site.address, "Example")).toMatch(/^failed: There are keys/);
+  expect(await desk("setup", site.address, "Example")).toMatch(/^failed: There are already keys/);
   expect(await readFile(join(folder, "keys.json"), "utf8")).toBe(keys);
   expect(await readFile(join(folder, "page", "page.yaml"), "utf8")).toContain('name: "Example & Co"');
   // The page of this test has its own owner.
@@ -67,27 +67,27 @@ it("makes keys once, and never over old ones", async () => {
 });
 
 it("sends the page, fetches a report and answers it", async () => {
-  expect(await desk("publish", join(folder, "page"))).toContain("Sent.");
+  expect(await desk("publish", join(folder, "page"))).toContain("Published at");
   expect(await (await fetch(`${site.address}/en`)).text()).toContain("Example &#38; Co");
-  expect(await desk("look")).toBe("Nothing new.\n");
+  expect(await desk("fetch")).toBe("No new reports.\n");
 
-  const own = await seal(utf8("sealed at home"), await recipientOf(site.company.identity));
+  const own = await seal(utf8("encrypted at home"), await recipientOf(site.company.identity));
   const { keys, number } = await report("Red \u001b[31malert\u0007 \u202Egnp.exe", [{ name: "notes.txt.age", type: "", data: own }, { name: "..\\..\\evil.bat", type: "", data: utf8("x") }, { name: "evil.bat", type: "", data: utf8("another") }, { name: "NUL.txt", type: "", data: utf8("nul") }]);
-  const said = await desk("look");
+  const said = await desk("fetch");
   expect(said).toContain(`${number}  new`);
   expect(said).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
   expect((await readdir(join(folder, "reports", number, "files"))).toSorted()).toEqual(["evil-2.bat", "evil.bat", "file-NUL.txt", "notes.txt"]);
-  expect(await readFile(join(folder, "reports", number, "files", "notes.txt"), "utf8")).toBe("sealed at home");
+  expect(await readFile(join(folder, "reports", number, "files", "notes.txt"), "utf8")).toBe("encrypted at home");
   expect(site.store.waiting()).toEqual([]);
 
-  expect(await desk("answer", number, "Thank", "you.", "--from", "Maria", "--step", "confirmed", "--score", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "--why", "Everybody can do it", "--next", "2027-01-06")).toContain(`Sent to whoever wrote ${number}`);
+  expect(await desk("reply", number, "Thank", "you.", "--from", "Maria", "--status", "confirmed", "--severity", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "--reason", "Everybody can do it", "--next", "2027-01-06")).toContain(`Reply to ${number} sent`);
   const answers = site.store.look(keys.box).envelopes.filter((e) => !e.mine);
   const read = await Promise.all(answers.map(async (e) => (await readAnswer(await readFile(site.store.find(keys.box, e.id, "reporter")!.path), keys.box, keys.identity, site.config.owner)).letter));
   expect(read).toMatchObject([{ kind: "state", step: "confirmed", next: "2027-01-06", score: { severity: "critical", score: 9.8 } }, { kind: "message", from: "Maria", text: "Thank you." }]);
 
-  await Promise.all(([[["answer", number], "nothing to say"], [["answer", "VR-1", "x"], "no report VR-1"], [["answer", "../../x", "x"], "no report"], [["answer", number, "x", "--step", "done"], "--step has to be"], [["answer", number, "x", "--score", "9"], "--score has to be"], [["dance"], "There is no dance"]] as const).map(async ([args, why]) => expect(await desk(...args), args.join(" ")).toMatch(new RegExp(`^failed: .*${why}`))));
+  await Promise.all(([[["reply", number], "nothing to send"], [["reply", "VR-1", "x"], "no report VR-1"], [["reply", "../../x", "x"], "no report"], [["reply", number, "x", "--status", "done"], "--status has to be"], [["reply", number, "x", "--severity", "9"], "--severity has to be"], [["dance"], "Unknown command: dance"]] as const).map(async ([args, why]) => expect(await desk(...args), args.join(" ")).toMatch(new RegExp(`^failed: .*${why}`))));
 
-  expect(await desk("remove", number)).toContain("Deleted on the page");
+  expect(await desk("delete", number)).toContain("Deleted from the server");
   expect(site.store.has(keys.box)).toBe(false);
 });
 
@@ -97,41 +97,41 @@ it("goes on when somebody sends what can't be read", async () => {
   const junk = keysOf(makeSecret());
   await put(junk, await seal(utf8("nonsense"), await recipientOf(identity)));
   const good = await report("A real one");
-  const said = await desk("look");
+  const said = await desk("fetch");
   expect(said).toContain("can't be read");
   expect(said).toContain("A real one");
   expect(site.store.waiting()).toEqual([]);
   expect(await readdir(join(folder, "unreadable"))).toHaveLength(1);
   // There is no report from them, so the box is what names it.
-  expect(await desk("remove", junk.box)).toContain("Deleted on the page");
+  expect(await desk("delete", junk.box)).toContain("Deleted from the server");
   expect(site.store.has(junk.box)).toBe(false);
   expect(site.store.has(good.keys.box)).toBe(true);
 });
 
 it("takes one report from each box, one of each letter, and says when one is missing", async () => {
   const { keys, letter, sealed, number } = await report("The first");
-  expect(await desk("look")).toContain("The first");
+  expect(await desk("fetch")).toContain("The first");
   const to = await recipientOf(site.company.identity);
   const say = async (n: number, text: string) => put(keys, await send({ letter: { ...heading(keys.box, { n, seen: 0 }), kind: "message", from: "", text }, files: [] }, "reply", keys.hand, to));
 
   // The server shows the same envelope again.
   await put(keys, sealed);
-  expect(await desk("look")).toMatch(/the same letter again|can't be read/);
+  expect(await desk("fetch")).toMatch(/the same message again|can't be read/);
   // Somebody with another hand can't become the one who reported.
   const thief = keysOf(makeSecret());
   await put(keys, await send({ letter: { ...letter, id: crypto.randomUUID(), title: "Mine now", hand: ownerOfSecret(thief.hand) }, files: [] }, "report", thief.hand, to));
-  expect(await desk("look")).toContain("can't be read");
+  expect(await desk("fetch")).toContain("can't be read");
   expect(JSON.parse(await readFile(join(folder, "reports", number, "report.json"), "utf8"))).toMatchObject({ title: "The first", hand: letter.hand });
 
   await say(2, "Second");
-  expect(await desk("look")).not.toContain("hasn't come");
+  expect(await desk("fetch")).not.toContain("is missing");
   await say(4, "Fourth");
-  expect(await desk("look")).toContain("Letter 3 from them hasn't come");
+  expect(await desk("fetch")).toContain("Message 3 from them is missing");
   await say(3, "Third");
-  expect(await desk("look")).not.toContain("hasn't come");
+  expect(await desk("fetch")).not.toContain("is missing");
 
-  await desk("answer", number, "One");
-  await desk("answer", number, "Two");
+  await desk("reply", number, "One");
+  await desk("reply", number, "Two");
   const answers = site.store.look(keys.box).envelopes.filter((e) => !e.mine);
   const read = await Promise.all(answers.map(async (e) => (await readAnswer(await readFile(site.store.find(keys.box, e.id, "reporter")!.path), keys.box, keys.identity, site.config.owner)).letter));
   expect(read.map((l) => l.n)).toEqual([1, 2]);
@@ -139,5 +139,5 @@ it("takes one report from each box, one of each letter, and says when one is mis
 
 it("says so when the page isn't the one that was sent", async () => {
   await writeFile(join(folder, "published.txt"), "2099-01-01T00:00:00.000Z\n");
-  expect(await desk("look")).toContain("Look out: The page there is older");
+  expect(await desk("fetch")).toContain("Warning: The page on the server is older");
 });

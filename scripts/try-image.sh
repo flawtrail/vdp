@@ -5,8 +5,9 @@ name="vdp-try-$$"
 desk=$(mktemp -d)
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$desk"' EXIT
 docker build -q -t flawtrail-vdp:try .
-# The desk needs Node and the packages, and the image has them.
-run() { docker run --rm --network "$1" -v "$desk:/desk" -v "$PWD/src/desk:/app/src/desk:ro" -v "$PWD/examples:/app/examples:ro" --user "$(id -u):$(id -g)" flawtrail-vdp:try node src/desk/main.ts "$2" "$3" ${4+"$4"} --desk /desk/keys; }
+# The desk needs the packages. They are in the stage that builds, and not in the image.
+docker build -q --target build -t flawtrail-vdp:desk .
+run() { docker run --rm --network "$1" -v "$desk:/desk" -v "$PWD/examples:/app/examples:ro" --user "$(id -u):$(id -g)" flawtrail-vdp:desk node src/desk/main.ts "$2" "$3" ${4+"$4"} --desk /desk/keys; }
 run none setup http://localhost:18470 "Example" >"$desk/said"
 owner=$(sed -n 's/^ *OWNER=//p' "$desk/said")
 docker run -d --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges:true --memory 512m -p 18470:18470 -e PORT=18470 -e ADDRESS=http://localhost:18470 -e OWNER="$owner" flawtrail-vdp:try >/dev/null

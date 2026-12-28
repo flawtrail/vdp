@@ -163,7 +163,7 @@ describe("the calculation against spam", () => {
 
 describe("promised days", () => {
   const never = () => false;
-  it("leave out weekends, days off and the time somebody is away", () => {
+  it("leave out weekends, holidays and the time somebody is away", () => {
     // Friday 18 December 2026.
     expect(lastDay("2026-12-18", readSpan("3 working days")!, never)).toBe("2026-12-23");
     const away = (d: string) => !!within({ from: "12-22", until: "01-04" }, d);
@@ -197,21 +197,22 @@ describe("page.yaml", () => {
   };
   const least = "name: Nordlys Energi\naddress: https://security.nordlys.example\n";
   it("needs only a name and an address", () => {
-    expect(readPage(least)).toMatchObject({ languages: ["en"], look: { corners: 8 } });
+    expect(readPage(least)).toMatchObject({ languages: ["en"], look: { corners: "standard" } });
     // Nothing is promised that the company didn't write.
-    expect(readPage(least).promise).toEqual({ more: [] });
+    expect(readPage(least)).toMatchObject({ response: {}, commitments: [], policy: {}, scope: [] });
+    expect(readPage(least).reward).toBeUndefined();
   });
   it("says what is wrong, on which line, and what was meant", () => {
     expect(problems("name: X\n")).toEqual(["address is missing"]);
-    expect(problems(`${least}look:\n  color: "#0f3d36"\n`)).toEqual(["line 4: look.color isn't something the page knows. Did you mean colour?"]);
+    expect(problems(`${least}look:\n  color: "#0f3d36"\n`)).toEqual(["line 4: look.color isn't a known setting. Did you mean colour?"]);
     expect(problems(`${least}look:\n  colour: green\n`)[0]).toMatch(/^line 4: look\.colour has to be a colour/);
-    expect(problems(`${least}look:\n  corners: many\n`)[0]).toBe("line 4: look.corners has to be a number, not a string");
-    expect(problems(`${least}promise:\n  first answer: soon\n`)[0]).toMatch(/^line 4: promise\.first answer has to be a time like/);
+    expect(problems(`${least}look:\n  corners: many\n`)[0]).toMatch(/^line 4: look\.corners/);
+    expect(problems(`${least}response:\n  first: soon\n`)[0]).toMatch(/^line 4: response\.first has to be a time like/);
     expect(problems(`${least}messages:\n  - kind: news\n`)[0]).toMatch(/needs a text/);
-    expect(problems(`${least}test:\n  - what: { nb: Appen }\n`)[0]).toMatch(/texts in nb/);
+    expect(problems(`${least}scope:\n  - asset: { nb: Appen }\n`)[0]).toMatch(/texts in nb/);
     expect(problems(`${least}look: [`)[0]).toMatch(/^line \d/);
   });
   it("can't be made to fill the memory", () => {
-    expect(problems(`${least}a: &a [x, x]\nb: &b [*a, *a]\nc: [*b, *b]\n`)[0]).toMatch(/uses & and \*/);
+    expect(problems(`${least}a: &a [x, x]\nb: &b [*a, *a]\nc: [*b, *b]\n`)[0]).toMatch(/aliases \(& and \*\)/);
   });
 });

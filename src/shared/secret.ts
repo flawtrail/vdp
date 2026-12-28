@@ -60,7 +60,7 @@ export interface Keys {
 
 export function keysOf(secret: string): Keys {
   const whole = readSecret(secret);
-  if (!whole) throw new Error("That isn't a whole secret.");
+  if (!whole) throw new Error("The link is incomplete.");
   const from = utf8(whole.replaceAll("-", ""));
   const derive = (use: string, length: number) => hkdf(sha256, from, utf8("flawtrail-vdp/1"), utf8(use), length);
   const door = bytesToHex(derive("door", 32));

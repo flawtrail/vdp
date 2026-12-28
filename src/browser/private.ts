@@ -4,7 +4,7 @@ import { readVector, scoreOf, severityOf } from "../shared/cvss.ts";
 import { type Attached, type Copy, handOf, heading, inOrder, type Message, missing, type Place, readAnswer, readCopy, type Severity, type State } from "../shared/letters.ts";
 import { type Keys, keysOf, readSecret } from "../shared/secret.ts";
 import { dayText } from "../shared/words.ts";
-import { $, el, facts, fill, icon, rich, save, sizeText, words } from "./dom.ts";
+import { $, el, facts, fill, icon, notice, optional, rich, save, sizeText, words } from "./dom.ts";
 import { Files } from "./files.ts";
 import { severityTag } from "./score.ts";
 import { NotSent, post, sealLetter } from "./send.ts";
@@ -39,7 +39,7 @@ async function start(): Promise<void> {
   writing = thanking = null;
   const secret = readSecret(location.hash);
   if (!secret) return lost(location.hash.length > 1 ? words.lostHalf : "");
-  root.replaceChildren(el("p", { class: "narrow soft" }, `${words.opening}…`));
+  root.replaceChildren(el("p", { class: "narrow" }, `${words.opening}…`));
   await refresh(keysOf(secret));
 }
 
@@ -88,10 +88,10 @@ async function refresh(keys: Keys): Promise<void> {
   timer = setTimeout(() => void refresh(keys), 60_000);
 }
 
-const offline = () => root.replaceChildren(el("div", { class: "narrow" }, el("h1", {}, words.readTitle), el("p", { class: "lead" }, words.offlineRead), el("button", { class: "button", type: "button", onclick: () => void start() }, words.lostTry)));
+const offline = () => root.replaceChildren(el("div", { class: "narrow" }, el("h1", {}, words.readTitle), el("p", { class: "lead" }, words.offlineRead), el("div", { class: "actions" }, el("button", { class: "sk-button sk-button-md sk-button-primary", type: "button", onclick: () => void start() }, words.lostTry))));
 
 function lost(why: string): void {
-  const input = el("textarea", { rows: 3, "aria-label": words.lostPaste, spellcheck: "false", autocomplete: "off" });
+  const input = el("textarea", { id: "whole-link", class: "sk-input", rows: 3, spellcheck: "false", autocomplete: "off" });
   const again = () => {
     const secret = readSecret(input.value);
     if (!secret) {
@@ -103,7 +103,7 @@ function lost(why: string): void {
     location.hash = secret;
   };
   const note = el("p", { class: "lead", role: "status" }, why || words.lostPaste);
-  root.replaceChildren(el("div", { class: "narrow" }, el("h1", {}, words.lostTitle), note, el("label", { class: "label" }, words.lostPaste), input, el("button", { type: "button", class: "button", onclick: again }, words.lostTry), el("p", { class: "state" }, words.lostEnd)));
+  root.replaceChildren(el("div", { class: "narrow" }, el("h1", {}, words.lostTitle), note, el("div", { class: "field" }, el("label", { class: "sk-label", for: "whole-link" }, words.lostPaste), input), el("div", { class: "actions" }, el("button", { type: "button", class: "sk-button sk-button-md sk-button-primary", onclick: again }, words.lostTry)), el("p", { class: "after soft" }, words.lostEnd)));
 }
 
 // ── What it looks like ──
@@ -125,7 +125,7 @@ function attached(files: Attached[]): Node[] {
   // Only pictures that can't have code in them are shown. The rest can be saved.
   const seen = files.filter((f) => /^image\/(png|jpeg|webp|gif|avif)$/.test(f.type));
   const pictures = seen.map((f) => el("img", { src: URL.createObjectURL(new Blob([f.data as BlobPart], { type: f.type })), alt: f.name }));
-  const links = files.map((f) => el("li", {}, el("button", { type: "button", class: "plain-button name", "aria-label": fill(words.downloadFile, { name: f.name, size: sizeText(f.data.length) }), onclick: () => save(f.name, f.data, "application/octet-stream") }, f.name), el("small", {}, sizeText(f.data.length))));
+  const links = files.map((f) => el("li", {}, el("button", { type: "button", class: "text-button", "aria-label": fill(words.downloadFile, { name: f.name, size: sizeText(f.data.length) }), onclick: () => save(f.name, f.data, "application/octet-stream") }, f.name), el("small", {}, sizeText(f.data.length))));
   return [...pictures, ...(links.length ? [el("ul", { class: "files" }, ...links)] : [])];
 }
 
@@ -172,26 +172,26 @@ function draw(keys: Keys, box: Shown, owner: string, all: boolean): void {
   if (now.next && now.step !== "fixed" && now.step !== "closed") side.push([el("h2", {}, words.nextWord), el("p", {}, ...rich(fill(words.nextBy, { date: date(now.next) })))]);
   if (mine || theirs) side.push([el("h2", {}, words.howBad), el("ul", { class: "both" }, mine ? rated(mine, words.youSaid, "") : "", theirs ? rated(theirs, words.weSay, now.score!.why) : "")]);
   if (now.publish) side.push([el("h2", {}, words.publish), el("p", {}, ...rich(now.step === "fixed" ? words.publishNow : fill(words.publishText, { date: date(now.publish) })))]);
-  side.push([el("h2", {}, words.yourReport), whole(report, first.copy.files), el("button", { type: "button", class: "plain-button", onclick: () => save(`${box.number}.txt`, asText(box, entries), "text/plain") }, words.saveAll)]);
+  side.push([el("h2", {}, words.yourReport), whole(report, first.copy.files), el("button", { type: "button", class: "text-button", onclick: () => save(`${box.number}.txt`, asText(box, entries), "text/plain") }, words.saveAll)]);
 
   const focused = document.activeElement as HTMLElement | null;
   root.replaceChildren(
     el(
       "div",
-      { class: "columns" },
+      { class: "two" },
       el(
         "div",
         {},
         el("p", { class: "soft" }, fill(words.sentOn, { number: box.number, date: date(box.created) })),
         el("h1", {}, report.title),
         steps,
-        !!box.dropped && el("p", { class: "notice known" }, fill(words.dropped, { name: facts.name, date: date(box.dropped) })),
-        (forged || gone) && el("p", { class: "notice urgent" }, fill(forged ? words.forged : words.missing, { name: facts.name })),
-        talk.length ? el("ul", { class: "talk" }, ...talk) : !box.dropped && el("p", { class: "soft" }, box.waiting ? words.unread : fill(words.fetched, { name: facts.name })),
+        !!box.dropped && notice(fill(words.dropped, { name: facts.name, date: date(box.dropped) })),
+        (forged || gone) && notice(fill(forged ? words.forged : words.missing, { name: facts.name }), true),
+        talk.length ? el("ul", { class: "talk" }, ...talk) : !box.dropped && el("p", { class: "talk soft" }, box.waiting ? words.unread : fill(words.fetched, { name: facts.name })),
         now.step === "fixed" && !credit && (thanking ??= thanks(keys, report, owner)),
         (writing ??= answer(keys, owner)),
       ),
-      el("aside", {}, ...side.flatMap((s, i) => [...(i ? [el("hr")] : []), ...s.filter((x): x is Node => !!x)])),
+      el("aside", { class: "panel side" }, ...side.map((s) => el("section", {}, ...s))),
     ),
   );
   if (focused && writing.contains(focused)) focused.focus({ preventScroll: true });
@@ -237,14 +237,14 @@ async function reply(keys: Keys, letter: Copy["letter"], files: Attached[], owne
 }
 
 function answer(keys: Keys, owner: string): HTMLElement {
-  const input = el("textarea", { id: "answer", rows: 3, maxlength: 90_000 });
-  const status = el("p", { class: "state", role: "status" });
+  const input = el("textarea", { id: "answer", class: "sk-input", rows: 3, maxlength: 90_000 });
+  const status = el("p", { class: "sk-help", role: "status" });
   const list = el("ul", { class: "files" });
-  const wrong = el("p", { class: "error", role: "alert", hidden: true });
+  const wrong = el("p", { class: "sk-error", role: "alert", hidden: true });
   const picker = el("input", { type: "file", multiple: true, class: "unseen", id: "add" });
   const drop = el("label", { class: "drop", for: "add" }, picker, el("u", {}, words.add));
-  const button = el("button", { type: "submit", class: "button" }, icon("letter"), words.form.send);
-  const box = el("form", { class: "write" }, el("label", { class: "label", for: "answer" }, words.write), input, el("p", { class: "label" }), list, drop, wrong, el("div", { class: "under-write" }, button, el("span", {}, fill(words.writeHint, { name: facts.name }))), status);
+  const button = el("button", { type: "submit", class: "sk-button sk-button-md sk-button-primary" }, icon("send"), words.form.send);
+  const box = el("form", { class: "reply" }, el("div", { class: "field" }, el("label", { class: "sk-label", for: "answer" }, words.write), input), list, drop, wrong, el("div", { class: "end" }, button, el("span", { class: "sk-help" }, fill(words.writeHint, { name: facts.name }))), status);
   const files = new Files({ list, drop, input: picker, error: wrong, page: box });
   box.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -260,18 +260,18 @@ function answer(keys: Keys, owner: string): HTMLElement {
 
 /** When it is fixed: whether to thank them, and as whom. */
 function thanks(keys: Keys, report: Report, owner: string): HTMLElement {
-  const name = el("input", { id: "credit-name", maxlength: 120, autocomplete: "off" });
+  const name = el("input", { id: "credit-name", class: "sk-input", maxlength: 120, autocomplete: "off" });
   name.value = report.name;
-  const link = el("input", { id: "credit-link", type: "url", maxlength: 300, placeholder: "https://", autocomplete: "off" });
-  const status = el("p", { class: "state", role: "status" });
+  const link = el("input", { id: "credit-link", class: "sk-input", type: "url", maxlength: 300, placeholder: "https://", autocomplete: "off" });
+  const status = el("p", { class: "sk-help", role: "status" });
   const say = (who: string | null, button: HTMLButtonElement) => {
     const to = link.value.trim();
     if (who !== null && (!who || (to && !/^https:\/\/\S+\.\S+$/.test(to)))) return (who ? link : name).focus();
     void reply(keys, { ...heading(keys.box, place), kind: "credit", name: who, link: who ? to : "" }, [], owner, button, status);
   };
-  const yes = el("button", { type: "button", class: "button small", onclick: () => say(name.value.trim(), yes) }, words.creditSave);
-  const no = el("button", { type: "button", class: "button second small", onclick: () => say(null, no) }, words.creditNo);
-  return el("div", { class: "box" }, el("h2", {}, words.creditTitle), el("p", {}, words.creditText), el("label", { class: "label", for: "credit-name" }, words.creditName), name, el("label", { class: "label", for: "credit-link" }, words.creditLink, el("small", {}, words.form.optional)), link, el("div", { class: "actions" }, yes, no), status);
+  const yes = el("button", { type: "button", class: "sk-button sk-button-primary", onclick: () => say(name.value.trim(), yes) }, words.creditSave);
+  const no = el("button", { type: "button", class: "sk-button", onclick: () => say(null, no) }, words.creditNo);
+  return el("div", { class: "panel credit" }, el("h2", {}, words.creditTitle), el("p", {}, words.creditText), el("div", { class: "fields" }, el("div", { class: "field" }, el("label", { class: "sk-label", for: "credit-name" }, words.creditName), name), el("div", { class: "field" }, el("label", { class: "sk-label", for: "credit-link" }, words.creditLink, optional()), link)), el("div", { class: "actions" }, yes, no), status);
 }
 
 window.addEventListener("hashchange", () => void start());

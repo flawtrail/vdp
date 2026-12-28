@@ -97,9 +97,9 @@ export function cleanName(name: string): string {
 }
 
 export function pack({ letter, files }: Parcel): Uint8Array<ArrayBuffer> {
-  if (files.length > MOST.files) throw new Error(`At most ${MOST.files} files.`);
+  if (files.length > MOST.files) throw new Error(`The limit is ${MOST.files} files.`);
   const head = utf8(JSON.stringify({ letter, files: files.map((f) => ({ name: cleanName(f.name), type: f.type, size: f.data.length })) }));
-  if (head.length > MOST.letter) throw new Error("That is too much text.");
+  if (head.length > MOST.letter) throw new Error("The text is too long.");
   const length = new Uint8Array(4);
   new DataView(length.buffer).setUint32(0, head.length);
   return join(START, length, head, ...files.map((f) => f.data));

@@ -11,7 +11,7 @@ import { sign, signedBy } from "./sign.ts";
  * comments to age, and that is where the signature lies.
  */
 export function writeKey(name: string, recipient: string, made: string, secret: string): string {
-  if (!isRecipient(recipient)) throw new Error("That isn't a key to seal with.");
+  if (!isRecipient(recipient)) throw new Error("That isn't an age public key.");
   return [`# Seal reports to ${name.replace(/\s+/g, " ")} with this key: age -R key.txt -o report.age report.txt`, `# made ${made}`, `# signed ${bytesToHex(sign(secret, "page", "key", utf8(`${made} ${recipient}`)))}`, recipient, ""].join("\n");
 }
 
@@ -22,8 +22,8 @@ export function readKey(file: string, owner: string): { recipient: string; made:
   const recipient = keys[0] ?? "";
   const made = /^# made (\d{4}-\d{2}-\d{2})\s*$/m.exec(file)?.[1] ?? "";
   const signature = /^# signed ([0-9a-f]{128})\s*$/m.exec(file)?.[1];
-  if (!isRecipient(recipient)) throw new Error("key.txt has no key that reports can be sealed with.");
-  if (!signature || !signedBy(owner, "page", "key", utf8(`${made} ${recipient}`), hexToBytes(signature))) throw new Error("key.txt isn't signed by OWNER, so it isn't used.");
+  if (!isRecipient(recipient)) throw new Error("key.txt has no age public key in it.");
+  if (!signature || !signedBy(owner, "page", "key", utf8(`${made} ${recipient}`), hexToBytes(signature))) throw new Error("key.txt isn't signed by OWNER.");
   return { recipient, made };
 }
 

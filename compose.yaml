@@ -1,14 +1,14 @@
 # The page, with Caddy in front of it, which gets the certificate. docs/HOSTING.md says more.
-# Beside this file, .env has ADDRESS and OWNER, as `pnpm desk setup` shows them.
+# Put ADDRESS and OWNER in .env next to this file, as `pnpm desk setup` prints them.
 services:
   page:
     build: .
     restart: unless-stopped
     environment:
-      ADDRESS: ${ADDRESS:?Say in .env where the page is, such as security.example.com}
-      OWNER: ${OWNER:?Say in .env who owns the page, which begins with flawtrail1}
+      ADDRESS: ${ADDRESS:?Set it in .env to the address of the page, such as security.example.com}
+      OWNER: ${OWNER:?Set it in .env to your public key, which begins with flawtrail1}
       PROXIES: 1
-    volumes: [letterbox:/data]
+    volumes: [reports:/data]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -32,5 +32,5 @@ services:
     logging: *small
 
 volumes:
-  letterbox:
+  reports:
   certificates:

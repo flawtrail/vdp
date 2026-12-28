@@ -27,9 +27,9 @@ function decode(text: string, prefix: string): Uint8Array {
   try {
     read = bech32.decodeToBytes(text);
   } catch {
-    throw new Error("That key has a letter wrong, or some are missing.");
+    throw new Error("The key is incomplete or misspelled.");
   }
-  if (read.prefix.toLowerCase() !== prefix || read.bytes.length !== 32) throw new Error("That is another kind of key.");
+  if (read.prefix.toLowerCase() !== prefix || read.bytes.length !== 32) throw new Error("That's a different kind of key.");
   return read.bytes;
 }
 

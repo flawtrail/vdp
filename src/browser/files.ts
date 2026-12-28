@@ -66,10 +66,10 @@ export class Files {
   #show(): void {
     this.#list.replaceChildren(
       ...this.#files.map((f) =>
-        el("li", {}, el("b", { title: f.name }, f.name), el("small", {}, sizeText(f.size)), el("button", { type: "button", "aria-label": fill(words.form.remove, { name: f.name }), onclick: () => {
+        el("li", {}, icon(f.type.startsWith("image/") ? "image" : "file"), el("b", { title: f.name }, f.name), el("small", {}, sizeText(f.size)), el("button", { type: "button", class: "sk-button sk-button-ghost sk-button-square", "aria-label": fill(words.form.remove, { name: f.name }), onclick: () => {
           this.#files = this.#files.filter((x) => x !== f);
           this.#show();
-        } }, icon("close", 17))),
+        } }, icon("close"))),
       ),
     );
     this.check();

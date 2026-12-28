@@ -64,81 +64,68 @@
       "type": "object",
       "properties": {
         "colour": {
-          "default": "#1f3a5f",
-          "description": "The rest follows from this one",
+          "default": "#6046d8",
+          "description": "Your colour. Buttons, links and the menu follow from it",
           "type": "string",
           "pattern": "^#[0-9a-fA-F]{6}$"
         },
-        "second": {
-          "description": "For small details",
+        "tone": {
+          "default": "cool",
+          "description": "The greys",
           "type": "string",
-          "pattern": "^#[0-9a-fA-F]{6}$"
+          "enum": [
+            "cool",
+            "neutral",
+            "warm",
+            "tinted"
+          ]
         },
-        "seal": {
-          "description": "The wax on the envelope",
-          "type": "string",
-          "pattern": "^#[0-9a-fA-F]{6}$"
-        },
-        "top": {
-          "default": "colour",
-          "description": "What is behind the title",
+        "menu": {
+          "default": "light",
+          "description": "The bar at the top: in your colour, light or dark",
           "type": "string",
           "enum": [
             "colour",
-            "white",
-            "picture"
+            "light",
+            "dark"
           ]
         },
-        "picture": {
-          "description": "With top: picture",
+        "corners": {
+          "default": "standard",
           "type": "string",
-          "pattern": "^[\\w-][\\w.-]{0,100}\\.(svg|png|jpg|jpeg|webp|avif)$"
+          "enum": [
+            "sharp",
+            "standard",
+            "round"
+          ]
+        },
+        "typeface": {
+          "description": "One for everything. Without it, text is Inter and headings are Manrope",
+          "type": "string",
+          "enum": [
+            "Schibsted Grotesk",
+            "Inter",
+            "IBM Plex Sans",
+            "Source Sans 3",
+            "Manrope",
+            "Hanken Grotesk",
+            "Source Serif 4",
+            "Lora"
+          ]
         },
         "logo": {
-          "description": "logo.svg is found by itself",
+          "description": "logo.svg is found automatically",
           "type": "string",
           "pattern": "^[\\w-][\\w.-]{0,100}\\.(svg|png|jpg|jpeg|webp|avif)$"
         },
         "name beside logo": {
           "default": true,
-          "description": "Turn it off if the name is a part of the logo",
+          "description": "Turn it off if the logo already has the name in it",
           "type": "boolean"
-        },
-        "mark": {
-          "description": "What is pressed into the wax: a picture in one colour on nothing. mark.svg is found by itself. Without one, it is the first letter of the name",
-          "type": "string",
-          "pattern": "^[\\w-][\\w.-]{0,100}\\.(svg|png|jpg|jpeg|webp|avif)$"
-        },
-        "headings": {
-          "default": "Inter",
-          "type": "string",
-          "enum": [
-            "Inter",
-            "Manrope",
-            "Hanken Grotesk",
-            "IBM Plex Sans"
-          ]
-        },
-        "text": {
-          "default": "Inter",
-          "type": "string",
-          "enum": [
-            "Inter",
-            "Manrope",
-            "Hanken Grotesk",
-            "IBM Plex Sans"
-          ]
-        },
-        "corners": {
-          "default": 8,
-          "description": "How round, in pixels",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 24
         },
         "dark": {
           "default": true,
-          "description": "Whether the page is dark for people who have that turned on",
+          "description": "Follow the visitor's dark mode",
           "type": "boolean"
         }
       },
@@ -193,12 +180,12 @@
       },
       "additionalProperties": false
     },
-    "promise": {
+    "response": {
       "default": {},
       "type": "object",
       "properties": {
-        "first answer": {
-          "description": "How soon somebody answers. Left out, the page promises nothing",
+        "first": {
+          "description": "Time to first response, for all reports or for each severity",
           "anyOf": [
             {
               "type": "string"
@@ -223,12 +210,12 @@
             }
           ]
         },
-        "news": {
-          "description": "How often people hear from you after that",
+        "updates": {
+          "description": "How often the reporter hears from you after that",
           "type": "string"
         },
         "fixed": {
-          "description": "How fast, by how bad it is",
+          "description": "Time to fix, for each severity",
           "type": "object",
           "properties": {
             "critical": {
@@ -345,95 +332,95 @@
             }
           },
           "additionalProperties": false
-        },
-        "reward": {
-          "description": "What you pay. Left out, the page says that you don't",
-          "anyOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 5000
-            },
-            {
-              "type": "object",
-              "propertyNames": {
-                "type": "string",
-                "pattern": "^[a-z]{2,3}(-[A-Z]{2})?$"
-              },
-              "additionalProperties": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 5000
-              }
-            }
-          ]
-        },
-        "more": {
-          "default": [],
-          "description": "Other promises",
-          "maxItems": 6,
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "title": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 5000
-                  },
-                  {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string",
-                      "pattern": "^[a-z]{2,3}(-[A-Z]{2})?$"
-                    },
-                    "additionalProperties": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 5000
-                    }
-                  }
-                ]
-              },
-              "text": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 5000
-                  },
-                  {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string",
-                      "pattern": "^[a-z]{2,3}(-[A-Z]{2})?$"
-                    },
-                    "additionalProperties": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 5000
-                    }
-                  }
-                ]
-              }
-            },
-            "required": [
-              "title",
-              "text"
-            ],
-            "additionalProperties": false
-          }
         }
       },
       "additionalProperties": false
     },
-    "rules": {
+    "reward": {
+      "description": "What you pay. Left out, the page says that you don't pay for reports",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5000
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}(-[A-Z]{2})?$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          }
+        }
+      ]
+    },
+    "commitments": {
+      "default": [],
+      "description": "Anything else you promise",
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 5000
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z]{2,3}(-[A-Z]{2})?$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 5000
+                }
+              }
+            ]
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 5000
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z]{2,3}(-[A-Z]{2})?$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 5000
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "policy": {
       "default": {},
       "type": "object",
       "properties": {
-        "may": {
+        "allowed": {
           "maxItems": 20,
           "type": "array",
           "items": {
@@ -458,7 +445,7 @@
             ]
           }
         },
-        "may not": {
+        "not allowed": {
           "maxItems": 20,
           "type": "array",
           "items": {
@@ -483,8 +470,8 @@
             ]
           }
         },
-        "not counted": {
-          "description": "What comes often and rarely hurts anybody",
+        "not accepted": {
+          "description": "Common reports that are rarely a real risk",
           "maxItems": 30,
           "type": "array",
           "items": {
@@ -510,7 +497,7 @@
           }
         },
         "safe harbour": {
-          "description": "What you promise those who follow the rules. Let a lawyer read it",
+          "description": "What you promise people who follow the policy. Have a lawyer read it",
           "anyOf": [
             {
               "type": "string",
@@ -531,8 +518,8 @@
             }
           ]
         },
-        "telling others": {
-          "description": "How long people wait before they write about it",
+        "disclosure": {
+          "description": "How long people wait before they publish",
           "anyOf": [
             {
               "type": "string"
@@ -560,7 +547,7 @@
             }
           ]
         },
-        "changed": {
+        "updated": {
           "type": "string",
           "format": "date",
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
@@ -568,15 +555,15 @@
       },
       "additionalProperties": false
     },
-    "test": {
+    "scope": {
       "default": [],
-      "description": "What people may test, and what not",
+      "description": "What people may test, and what they may not",
       "maxItems": 100,
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
-          "what": {
+          "asset": {
             "anyOf": [
               {
                 "type": "string",
@@ -618,13 +605,13 @@
               }
             ]
           },
-          "allowed": {
+          "in scope": {
             "default": true,
             "type": "boolean"
           }
         },
         "required": [
-          "what"
+          "asset"
         ],
         "additionalProperties": false
       }
@@ -635,22 +622,22 @@
       "properties": {
         "severity": {
           "default": [
-            "words",
+            "level",
             "cvss 4.0",
             "cvss 3.1"
           ],
-          "description": "How people can say how bad it is. They can always say that they aren't sure",
+          "description": "How people can rate the severity. They can always leave it out",
           "type": "array",
           "items": {
             "type": "string",
             "enum": [
-              "words",
+              "level",
               "cvss 4.0",
               "cvss 3.1"
             ]
           }
         },
-        "ask": {
+        "questions": {
           "default": [],
           "description": "Your own questions",
           "maxItems": 10,
@@ -702,7 +689,7 @@
                       }
                     ]
                   },
-                  "why": {
+                  "help": {
                     "anyOf": [
                       {
                         "type": "string",
@@ -723,7 +710,7 @@
                       }
                     ]
                   },
-                  "answers": {
+                  "options": {
                     "minItems": 2,
                     "maxItems": 6,
                     "type": "array",
@@ -760,12 +747,12 @@
         },
         "email": {
           "default": false,
-          "description": "Whether people can leave an address for a note that there is an answer. Flawtrail sends it",
+          "description": "Lets people leave an address for a notification when you reply. Flawtrail sends it",
           "type": "boolean"
         },
-        "largest report": {
+        "max size": {
           "default": 25,
-          "description": "With its files, in megabytes",
+          "description": "Of a report with its attachments, in MB",
           "type": "integer",
           "minimum": 1,
           "maximum": 200
@@ -783,7 +770,7 @@
           "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
         },
         "phone": {
-          "description": "For what can't wait while the page is closed. It is in security.txt too",
+          "description": "For emergencies while the page is closed. It is in security.txt too",
           "type": "string",
           "minLength": 1,
           "maxLength": 60
@@ -791,7 +778,7 @@
       },
       "additionalProperties": false
     },
-    "days off": {
+    "holidays": {
       "default": [],
       "description": "Days that aren't working days: 12-25 for every year, 2027-03-26 for once",
       "maxItems": 200,

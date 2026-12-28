@@ -1,147 +1,145 @@
-# How the sealing works
+# How the encryption works
 
-For those who want to check it, or write another side to it. The code is in `src/shared`, and is
-the same in the browser, on the server and at the desk.
+For anyone who wants to review it, or build another client. The code is in `src/shared`, and is the same
+in the browser, on the server and in the command line tool.
 
-It uses what others have made and checked: the [age](https://age-encryption.org/v1) format with its
-keys against quantum computers (ML-KEM-768 together with X25519), Ed25519 for signatures, and HKDF
-with SHA-256. What is our own is how they are put together, and nobody outside the project has gone
-through that yet.
+It builds on established parts: the [age](https://age-encryption.org/v1) format with post-quantum hybrid
+keys (ML-KEM-768 with X25519), Ed25519 signatures, and HKDF with SHA-256. How they are combined is our
+own, and no one outside the project has reviewed that yet.
 
-## Who has what
+## Keys
 
 | | Has |
 |---|---|
-| The company | A secret that opens reports (`AGE-SECRET-KEY-PQ-1…`) and one that signs (`FLAWTRAIL-SECRET-1…`) |
-| The server | The company's public key for signing (`flawtrail1…`, as `OWNER`). The key that reports are sealed with, signed by the company. Envelopes |
-| Whoever reports | One secret of 160 bits, after the `#` in their link. Browsers don't send that part to anybody |
+| The company | A private key that decrypts reports (`AGE-SECRET-KEY-PQ-1…`) and one that signs (`FLAWTRAIL-SECRET-1…`) |
+| The server | The company's public signing key (`flawtrail1…`, as `OWNER`). The public key that reports are encrypted to, signed by the company. Encrypted files |
+| The reporter | One 160-bit secret, after the `#` in their link. Browsers never send that part to a server |
 
-From the reporter's secret, HKDF makes three things, and none of them leads back to it or to the
-others. The name of the box is made from the door:
+HKDF derives three keys from the reporter's secret. None of them reveals the secret or the other two. The
+name of the box follows from `door`:
 
 | | |
 |---|---|
-| `door` | Shows the server that somebody may look in the box. The server keeps a hash of it |
-| `box` | Names the place on the server: the first 80 bits of a hash of the door. The server sees at once whether the two belong together, so nobody can take a box that isn't theirs, or find out whether there is one |
-| `identity` | Opens what is sealed for the reporter. Stays in the browser |
+| `door` | Proves to the server that the reporter may open the box. The server stores a hash of it |
+| `box` | The name of the conversation on the server: the first 80 bits of a hash of `door`. The server can see at once whether the two belong together, so no one can claim someone else's box or find out whether it exists |
+| `identity` | Decrypts what is sent to the reporter. Stays in the browser |
 | `hand` | Signs what the reporter writes. Stays in the browser |
 
-## A letter
+## Messages
 
-Everything that is written is a letter in JSON with its files after it:
+Every message is JSON, followed by its attachments:
 
 ```
 "FTVDP1\n"   length (4 bytes)   { "letter": …, "files": [{ "name", "type", "size" }] }   the files
 ```
 
-The one who writes signs it, puts the signature (64 bytes) in front, and seals both. The signature
-covers what the letter is for, the box, whom it is sealed for, and all of the content:
+The sender signs it, puts the signature (64 bytes) in front, and encrypts both. The signature covers the
+purpose, the box, the recipient's public key and the whole content:
 
 ```
 "flawtrail-vdp/1 " purpose \0 box " " recipient \0 content
 ```
 
-So an answer can't be passed off as a report, be moved to somebody else's box, or be opened by the one
-who got it and sealed again for another.
+A reply therefore can't be presented as a report, moved to another box, or decrypted by its recipient and
+encrypted again to someone else.
 
-**Letters are numbered.** `n` in a letter counts what that side has written in that box, from 1. When a
-number is missing, both sides say so: something was kept back or deleted on the way. `seen` is the last
-letter from the other side that the writer had read. It puts an answer after what it answers, whatever
-the clocks say, and shows when a letter that somebody has read is gone. The last letters can still be
-missing before anybody has read them. Each letter has its own `id` too, so one that is shown twice is
-still one, and the time that is shown is the one that the writer signed.
+**Messages are numbered.** `n` counts what each side has written in the box, from 1. If a number is
+missing, both sides are told that something was withheld or deleted. `seen` is the last message from the
+other side that the sender had read. It places a reply after what it replies to, whatever the clocks say,
+and reveals when a message that someone has read is gone. The latest messages can still be missing without
+notice until someone has read them. Each message also has an `id`, so one that is delivered twice is shown
+once, and the time that is shown is the one that the sender signed.
 
-| Purpose | Signed by | Sealed for |
+| Purpose | Signed by | Encrypted to |
 |---|---|---|
 | `report` | the reporter's new key | the company |
 | `reply` | the same key | the company |
 | `answer` | the company | the reporter |
 | `copy` | the reporter | the reporter |
-| `page`, `desk` | the company | nobody: see below |
+| `page`, `desk` | the company | no one: see below |
 
-**The first report** says which key signed it and which key answers are sealed for. The company keeps
-both, and takes nothing for that box that is signed by another, nor a second first report. What can't be
-opened or doesn't fit is put aside, and the next envelope is looked at.
+**The first report** says which key signed it, and which key replies should be encrypted to. The company
+keeps both, and accepts nothing in that box that is signed by another key, and no second report. Anything
+that can't be decrypted or doesn't match is set aside, and the next file is processed.
 
-**The copy** is how reporters can read what they wrote. It has the letter, the names of the files, and
-the company's public key **as it was that day**. Answers are checked against that one. So somebody who
-takes over the server afterwards can't put another key there and answer in the company's name.
+**The copy** lets reporters read what they wrote. It has the message, the names of the attachments, and
+the company's public key **as it was that day**. Replies are checked against that key, so someone who takes
+over the server later can't replace it and reply in the company's name.
 
-## Sending
+## Sending a report
 
-1. The browser asks for a task, and does a short calculation (about 262,000 hashes, and more when
-   the report is large, when many have come that day, or when the letterbox is filling up). It makes a
-   flood expensive, and asks no other company who is human.
-2. It seals the report for the company and a copy for the reporter, and sends both, with
-   `Authorization: Door <door>`. Servers in front leave that header out of their logs.
-3. The server gives it a number, and the browser shows the link.
+1. The browser asks for a challenge and does a proof of work (about 262,000 hashes, and more when the
+   report is large, when many reports have arrived that day, or when the disk is filling up). It makes
+   flooding expensive without a third-party CAPTCHA.
+2. It encrypts the report to the company and a copy to the reporter, and sends both with
+   `Authorization: Door <door>`. Proxies leave that header out of their logs.
+3. The server assigns a number, and the browser shows the link.
 
-The company fetches envelopes when it likes. Nothing goes from the server to the company by itself,
-so the server doesn't need to know where Flawtrail is.
+The company downloads reports when it wants to. The server never contacts the company, so it doesn't need
+to know where Flawtrail is.
 
-## What the company asks the server
+## Requests from the company
 
-Each question has a header, and there is no password:
+Every request is signed. There is no password:
 
 ```
 Authorization: Flawtrail <time> <24 random hex> <SHA-256 of the body> <signature>
 ```
 
-The signature has the purpose `desk`, and covers the address of the page, the method, the path, the
-time, the random part and the hash. The server takes each one once, and only within five minutes.
+The signature has the purpose `desk`, and covers the address of the page, the method, the path, the time,
+the random part and the hash. The server accepts each one once, and only within five minutes.
 
 | | |
 |---|---|
-| `GET /api/desk/status` | What is waiting, and which page is there |
-| `PUT /api/desk/page` | A new page |
-| `GET /api/desk/boxes/<box>/<id>` | An envelope |
-| `DELETE /api/desk/boxes/<box>/<id>` | It has been fetched |
-| `POST /api/desk/boxes/<box>` | An answer |
-| `DELETE /api/desk/boxes/<box>` | The whole box |
+| `GET /api/desk/status` | What is waiting, and which version of the page is published |
+| `PUT /api/desk/page` | Publish the page |
+| `GET /api/desk/boxes/<box>/<id>` | Download a message |
+| `DELETE /api/desk/boxes/<box>/<id>` | Confirm that it has been downloaded |
+| `POST /api/desk/boxes/<box>` | Reply |
+| `DELETE /api/desk/boxes/<box>` | Delete the conversation |
 
-**The page** is a letter with the purpose `page`: `page.yaml`, the files beside it, `key.txt`, the
-address and the time. The server refuses one that isn't newer than what it has.
+**The page** is a message with the purpose `page`: `page.yaml`, the files next to it, `key.txt`, the address
+and the time. The server refuses one that isn't newer than what it has.
 
-Each time the desk looks for reports, it also asks for `/key.txt` and the form as any visitor, compares
-the keys in them with its own, and compares the time of the page with the last one it sent.
+Each time the company checks for reports, it also requests `/key.txt` and the form as an ordinary visitor,
+compares the keys in them with its own, and compares the time of the page with the last one it published.
 
-**key.txt** is a file that `age -R` reads as it is. A line in it has the company's signature.
-There is one key in it: `age` seals for every key in such a file, so one with two is refused.
+**key.txt** can be used with `age -R` as it is. One line in it has the company's signature. It has a single
+key: `age` encrypts to every key in such a file, so a file with two is refused.
 
 ## What the server knows
 
-When something came, how large it is, which box it lies in, its number, and whether the company has
-fetched it. Which address it came from is in memory for an hour, for the limits, and is never written
-down.
+When something arrived, its size, which box it's in, its number, and whether the company has downloaded it.
+IP addresses are kept in memory for an hour for the rate limits, and are never written to disk.
 
-It doesn't know who anybody is, what a report is called, or how bad it is.
+It doesn't know who anyone is, what a report is called, or how severe it is.
 
-## What somebody can do who takes over the server
+## If the server is compromised
 
-They **can't**
+An attacker **can't**
 
-- open what lies there, or what came before;
-- answer in the company's name to somebody who has reported already;
+- decrypt what is stored there, or what was stored there before;
+- reply in the company's name to anyone who has already sent a report;
 - write to the company in a reporter's name;
-- change what a letter says, when it was written, or whom it is for.
+- change what a message says, when it was written, or who it's for.
 
-They **can**
+An attacker **can**
 
-- **change the code that browsers get, and read what is written from then on.** Nothing that runs in
-  a browser can protect against the server it came from. Those who don't want to trust it can seal
-  their report with `age` and the company's key, and check that key somewhere else: publish the line
-  `flawtrail1…` where people can find it, such as on your own website;
-- show visitors another page or another key, or an older page that you signed yourself. The desk sees
-  it when it asks as a visitor, unless whoever did it takes care to show the desk the right one;
-- keep back or delete what is there. A letter in the middle of a conversation is missed, because letters
-  are numbered. A whole report that never arrives, or the last letter, isn't. The numbers of reports come
-  from the server, so they prove nothing;
+- **change the code that browsers get, and read what is written from then on.** Nothing that runs in a
+  browser can protect against the server it came from. People who don't want to rely on it can encrypt
+  their report with `age` and the company's public key, and check that key somewhere else. Publish the
+  `flawtrail1…` line where people can find it, such as on your own website;
+- show visitors another page or another key, or an older page that you signed yourself. The company notices
+  when it checks as a visitor, unless the attacker makes sure to show the company the right one;
+- withhold or delete what is there. A message in the middle of a conversation is missed, because messages
+  are numbered. A whole report that never arrives, or the latest message, isn't. The server assigns the
+  report numbers, so they prove nothing;
 - see who visits, from then on.
 
-## What a lost link means
+## If a link is lost
 
-Whoever has the link can read the conversation and write in it. Whoever loses it can't get it back:
-nobody else has it. They can send the report again and say that it is the same.
+Anyone who has the link can read the conversation and write in it. A lost link can't be recovered, because
+no one else has it. The reporter can send the report again and say that it's the same one.
 
-What somebody is writing stays in the window's own storage until it is sent or the window is closed.
-Files don't.
+What someone is writing is kept in the tab's own storage until it is sent or the tab is closed. Attachments
+aren't.

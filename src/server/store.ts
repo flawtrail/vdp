@@ -1,4 +1,4 @@
-// The letterbox: envelopes in folders, one folder for each person who reports. There is no
+// What has come, still encrypted: envelopes in folders, one folder for each person who reports. There is no
 // database. Nothing here can be read without a key that the server doesn't have, apart from when
 // something came, how big it is, and in which box it lies.
 import { createHash, randomUUID } from "node:crypto";

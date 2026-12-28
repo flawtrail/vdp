@@ -62,8 +62,8 @@ describe("the pages", () => {
     expect(await where("nn-NO,nn;q=0.9,en;q=0.5")).toBe("/nb");
     expect(await where("en;q=0.4,no;q=0.8")).toBe("/nb");
     expect(await where("fr-FR,de;q=0.8")).toBe("/en");
-    expect((await get("/rules", { "accept-language": "nb" })).headers.get("location")).toBe("/nb/rules");
-    expect((await get("/fr/rules")).status).toBe(404);
+    expect((await get("/policy", { "accept-language": "nb" })).headers.get("location")).toBe("/nb/policy");
+    expect((await get("/fr/policy")).status).toBe(404);
   });
   it("let the browser run nothing but what comes from here", async () => {
     for (const path of ["/en", "/en/report", "/en/r", "/en/nope", "/theme.css", "/key.txt", "/api/task", "/api/nope"]) {
@@ -77,7 +77,7 @@ describe("the pages", () => {
     expect(logo.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox");
   });
   it("have no code or styles of their own in them", async () => {
-    for (const path of ["/en", "/en/rules", "/en/report", "/en/r"]) {
+    for (const path of ["/en", "/en/policy", "/en/report", "/en/r"]) {
       const html = await (await get(path)).text();
       // Data for our own code is fine, code isn't.
       expect(html.match(/<script(?![^>]*(src=|type="application\/json"))[^>]*>/g), path).toBeNull();
@@ -141,7 +141,7 @@ describe("a report", () => {
     expect(await (await mine()).json()).toMatchObject({ number: r.number, waiting: true, envelopes: [{ mine: true }] });
     await site.desk.fetched(w);
     expect(existsSync(join(site.data, "boxes", r.keys.box, `${w.id}.age`))).toBe(false);
-    await expect(site.desk.fetched(w)).rejects.toThrow("There is nothing here.");
+    await expect(site.desk.fetched(w)).rejects.toThrow("Not found.");
     await site.desk.say(r.report, { n: 1, seen: 1 }, "Maria", "Thank you.");
     const shown = (await (await mine()).json()) as { waiting: boolean; envelopes: { id: string; mine: boolean }[] };
     expect(shown.waiting).toBe(false);
@@ -165,7 +165,7 @@ describe("a report", () => {
     const w = (await site.desk.status()).waiting.find((x) => x.box === r.keys.box)!;
     expect((await get(`/api/boxes/${r.keys.box}/${w.id}`, doorOf(r.keys))).status).toBe(404);
     const { envelopes: [own] } = (await (await ask(r.keys.box, r.keys.door)).json()) as { envelopes: { id: string }[] };
-    await expect(site.desk.open({ ...w, id: own!.id }, null)).rejects.toThrow("There is nothing here.");
+    await expect(site.desk.open({ ...w, id: own!.id }, null)).rejects.toThrow("Not found.");
   });
   it("lies on the disk without anything that tells who or what", async () => {
     const r = await report(site, [{ name: "invoice.png", type: "image/png", data: utf8("PROOF") }]);
@@ -250,10 +250,10 @@ describe("limits", () => {
   });
   it("keep some room for those who have written already", async () => {
     const full = await start({ LIMIT_DISK_MB: "50" });
-    await full.publish("nordlys", (y) => y.replace(/^form:$/m, "form:\n  largest report: 47"));
+    await full.publish("nordlys", (y) => y.replace(/^form:$/m, "form:\n  max size: 47"));
     const { keys } = await report(full, [{ name: "a", type: "", data: (await readFile(process.execPath)).subarray(0, 46 * 1024 * 1024) }]);
     expect(await problem(await get("/api/task?size=1", doorOf(keysOf(makeSecret())), full))).toEqual([507, "full"]);
-    expect(full.lines.filter((l) => l.includes("The letterbox is full"))).toHaveLength(1);
+    expect(full.lines.filter((l) => l.includes("The disk limit of"))).toHaveLength(1);
     expect((await get("/api/task?size=1", doorOf(keys), full)).status).toBe(200);
     await full.stop();
   }, 20_000);
@@ -330,7 +330,7 @@ describe("limits", () => {
   });
   it("count only what has really come", async () => {
     const full = await start({ LIMIT_DISK_MB: "50" });
-    await full.publish("nordlys", (y) => y.replace(/^form:$/m, "form:\n  largest report: 40"));
+    await full.publish("nordlys", (y) => y.replace(/^form:$/m, "form:\n  max size: 40"));
     const keys = keysOf(makeSecret());
     // Says that a lot will come, and sends a little.
     const { own, company } = await envelopes(full, keys);
@@ -348,7 +348,7 @@ describe("limits", () => {
     const last = keysOf(makeSecret());
     const third = await envelopes(full, last, [{ name: "c", type: "", data: large }]);
     expect(await problem(await post(full, last, two(third.own, third.company)))).toEqual([507, "full"]);
-    expect(full.lines.filter((l) => l.includes("The letterbox is full"))).toHaveLength(1);
+    expect(full.lines.filter((l) => l.includes("The disk limit of"))).toHaveLength(1);
     // Fetching makes room again.
     for (const w of (await full.desk.status()).waiting) await full.desk.fetched(w);
     expect(full.store.size).toBeLessThan(before + 50_000);
@@ -428,7 +428,7 @@ describe("the company's side", () => {
     await s.publish("nordlys");
     const { published } = await s.desk.status();
     expect(await s.desk.problems(published, published)).toEqual([]);
-    expect(await s.desk.problems(published, "2099-01-01T00:00:00.000Z")).toEqual(["The page there is older than the last one you sent."]);
+    expect(await s.desk.problems(published, "2099-01-01T00:00:00.000Z")).toEqual(["The page on the server is older than the last one you published."]);
     const other = new Desk({ ...s.company, identity: await generateIdentity() });
     expect(await other.problems(published, null)).toHaveLength(2);
     await s.stop();
@@ -436,7 +436,7 @@ describe("the company's side", () => {
   it("puts no answer in a box that isn't there", async () => {
     const r = await report();
     await site.desk.remove(r.keys.box);
-    await expect(site.desk.say(r.report, { n: 1, seen: 1 }, "Maria", "Hello?")).rejects.toThrow("There is nothing here.");
+    await expect(site.desk.say(r.report, { n: 1, seen: 1 }, "Maria", "Hello?")).rejects.toThrow("Not found.");
   });
 });
 
@@ -453,7 +453,7 @@ describe("the page that the company publishes", () => {
     const first = await publication(s.company, "2026-12-01T10:00:00.000Z", yaml("First"));
     expect((await put(s, first)).status).toBe(200);
     expect((await put(s, await publication(s.company, "2026-12-02T10:00:00.000Z", yaml("Second")))).status).toBe(200);
-    expect(await said(await put(s, first))).toBe("There is a newer page here already.");
+    expect(await said(await put(s, first))).toBe("A newer version of the page is already published.");
     expect(await said(await put(s, await publication(s.company, "2026-12-03T10:00:00.000Z", `${yaml("Third")}colour: red\n`)))).toMatch(/colour/);
     expect(await said(await put(s, await publication(s.company, "2026-12-03T10:00:00.000Z", yaml("X"), "https://other.example")))).toContain("other.example");
     const stranger = { ...s.company, secret: makeSigningKeys().secret };
@@ -475,7 +475,7 @@ describe("the page that the company publishes", () => {
   });
 });
 
-describe("the letterbox", () => {
+describe("the store", () => {
   const only = async function* (data: Uint8Array) {
     yield data;
   };

@@ -8,7 +8,7 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
-RUN pnpm build && rm -rf node_modules && pnpm install --prod --frozen-lockfile --ignore-scripts
+RUN pnpm build
 
 # ── What runs: Node with the fixes of today, and nothing to install packages with ──
 FROM node
@@ -18,13 +18,10 @@ RUN apk upgrade --no-cache \
 ENV NODE_ENV=production PORT=8080 DATA=/data
 WORKDIR /app
 COPY --from=build /app/package.json /app/LICENSE ./
-COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/dist dist
 COPY --from=build /app/locales locales
-COPY --from=build /app/src/shared src/shared
-COPY --from=build /app/src/server src/server
 USER node
 VOLUME /data
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["node", "-e", "fetch('http://127.0.0.1:'+process.env.PORT+'/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-CMD ["node", "src/server/main.ts"]
+CMD ["node", "dist/server/main.js"]

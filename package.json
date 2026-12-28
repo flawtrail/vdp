@@ -2,7 +2,7 @@
   "name": "@flawtrail/vdp",
   "version": "0.1.0",
   "private": true,
-  "description": "A public page where anybody can tell a company about a security hole. Reports are sealed in the browser, and the page can't read them.",
+  "description": "A public page where anybody can report a vulnerability to a company. Reports are encrypted in the browser, and the page can't read them.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "packageManager": "pnpm@11.5.1",
@@ -11,7 +11,7 @@
   },
   "scripts": {
     "build": "node scripts/build.ts",
-    "start": "node src/server/main.ts",
+    "start": "node dist/server/main.js",
     "dev": "node scripts/dev.ts",
     "desk": "node src/desk/main.ts",
     "test": "node scripts/build.ts && vitest run",
@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@flawtrail/design": "github:flawtrail/flawtrail#a7f45c18b020169951587dbf239612832b9b5522&path:/packages/design",
     "@noble/curves": "^2.5.0",
     "@noble/hashes": "^2.5.0",
     "@scure/base": "^2.5.1",
@@ -31,7 +32,11 @@
     "@fontsource-variable/ibm-plex-sans": "^6.0.0",
     "@fontsource-variable/inter": "^6.0.0",
     "@fontsource-variable/jetbrains-mono": "^6.0.0",
+    "@fontsource-variable/lora": "^6.0.0",
     "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource-variable/schibsted-grotesk": "^6.0.0",
+    "@fontsource-variable/source-sans-3": "^6.0.0",
+    "@fontsource-variable/source-serif-4": "^6.0.0",
     "@playwright/test": "^1.66.1",
     "@types/node": "^24.19.5",
     "ae-cvss-calculator": "1.0.13",

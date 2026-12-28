@@ -25,7 +25,7 @@ const draft = (() => {
 })();
 const wordBox = document.getElementById("word");
 const scoreBox = document.getElementById("cvss");
-const score = scoreBox && facts.ways.some((w) => w !== "words") ? new Score(scoreBox, draft.vector ?? null, keep) : null;
+const score = scoreBox && facts.ways.some((w) => w !== "level") ? new Score(scoreBox, draft.vector ?? null, keep) : null;
 
 function keep(): void {
   const all = Object.fromEntries([...new FormData(form)].flatMap(([k, v]) => (typeof v === "string" && v && !/^[A-Z]{1,2}$|^version$/.test(k) ? [[k, v]] : [])));
@@ -122,12 +122,12 @@ async function deliver(secret: string, sealed: Sealed, letter: Extract<Copy["let
   }
 }
 
-const place = () => $("sent-text");
 function show(...content: (Node | string | false)[]): void {
   $("write").hidden = true;
-  $("sent").hidden = false;
-  place().replaceChildren(...content.filter((c): c is Node | string => !!c));
-  place().focus();
+  const place = $("sent");
+  place.hidden = false;
+  place.replaceChildren(...content.filter((c): c is Node | string => !!c));
+  place.focus();
   window.scrollTo({ top: 0 });
 }
 
@@ -135,7 +135,7 @@ function sent(secret: string, number: string, letter: { bad: Bad }): void {
   const link = `${facts.address}/${facts.language}/r#${secret}`;
   const by = facts.answerBy[letter.bad.by === "word" ? letter.bad.severity : ""] ?? facts.answerBy[""];
   const date = by ? dayText(by, facts.language) : null;
-  const copy = el("button", { type: "button", class: "button", onclick: async () => {
+  const copy = el("button", { type: "button", class: "sk-button sk-button-md sk-button-primary", onclick: async () => {
     await navigator.clipboard.writeText(link);
     copy.lastChild!.textContent = ` ${words.copied}`;
     setTimeout(() => (copy.lastChild!.textContent = ` ${words.copyLink}`), 2500);
@@ -144,18 +144,22 @@ function sent(secret: string, number: string, letter: { bad: Bad }): void {
   show(
     el("h1", {}, words.sentTitle),
     el("p", { class: "lead" }, ...rich(date ? fill(words.sentDate, { number, date }) : fill(words.sentText, { number }))),
-    el("h2", {}, words.keepTitle),
-    el("p", { class: "soft" }, words.keepText),
-    el("code", { class: "link", id: "link" }, link),
-    el("div", { class: "actions" }, copy, el("button", { type: "button", class: "button second", onclick: () => save(`${number}.txt`, text, "text/plain") }, icon("save"), words.saveLink)),
-    el("p", { class: "state" }, el("a", { href: link }, words.openPage)),
+    el(
+      "div",
+      { class: "panel" },
+      el("h2", {}, words.keepTitle),
+      el("p", {}, words.keepText),
+      el("code", { class: "sk-code-sample link", id: "link" }, link),
+      el("div", { class: "actions" }, copy, el("button", { type: "button", class: "sk-button sk-button-md", onclick: () => save(`${number}.txt`, text, "text/plain") }, icon("download"), words.saveLink)),
+    ),
+    el("p", { class: "after" }, el("a", { href: link }, words.openPage)),
   );
 }
 
 function notSent(reason: Failure, again: () => Promise<void>, sealed: Sealed): void {
   const why = typeof reason === "object" ? fill(words.refused, reason) : reason === "limit" ? words.limit : reason === "full" ? words.full : words.offline;
-  const status = el("p", { class: "state", role: "status" });
-  const retry = el("button", { type: "button", class: "button", onclick: async () => {
+  const status = el("p", { class: "sk-help", role: "status" });
+  const retry = el("button", { type: "button", class: "sk-button sk-button-md sk-button-primary", onclick: async () => {
     retry.disabled = true;
     // The same words as before, but here where they can be seen.
     const watch = new MutationObserver(() => (status.textContent = state.textContent));
@@ -166,8 +170,8 @@ function notSent(reason: Failure, again: () => Promise<void>, sealed: Sealed): v
   show(
     el("h1", {}, words.notSent),
     el("p", { class: "lead" }, why),
-    el("div", { class: "actions" }, retry, !!facts.email && el("button", { type: "button", class: "button second", onclick: () => save("report.sealed", sealed.company, "application/octet-stream") }, icon("save"), words.saveSealed)),
-    !!facts.email && el("p", { class: "state" }, fill(words.saveSealedText, { name: facts.name, email: facts.email })),
+    el("div", { class: "actions" }, retry, !!facts.email && el("button", { type: "button", class: "sk-button sk-button-md", onclick: () => save("report.age", sealed.company, "application/octet-stream") }, icon("download"), words.saveSealed)),
+    !!facts.email && el("p", { class: "after soft" }, fill(words.saveSealedText, { name: facts.name, email: facts.email })),
     status,
   );
 }

@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../page.schema.json
-# An invented payment company: white, round, and it pays for reports.
+# An invented payment company: round corners, a typeface of its own, and it pays for reports.
 name: Kelpie Pay
 address: http://localhost:8080
 languages: [en]
@@ -8,35 +8,34 @@ time zone: Europe/Helsinki
 
 look:
   colour: "#3a2fe0"
-  second: "#ff7a59"
-  seal: "#ff7a59"
-  top: white
-  headings: Hanken Grotesk
-  text: Hanken Grotesk
-  corners: 20
+  tone: tinted
+  corners: round
+  typeface: Hanken Grotesk
 
 front:
-  title: Break it before somebody else does.
-  text: Kelpie Pay moves money for 400,000 people. If you can move it somewhere it shouldn’t go, we want to know first.
+  title: Help us keep payments safe
+  text: Kelpie Pay moves money for 400,000 people. If you’ve found a way to break that, we want to hear about it first.
 
-promise:
-  first answer: 1 day
-  news: 1 week
-  reward: From €100 to €15,000, by how bad it is. You decide if it goes to you or to charity.
-  more:
-    - title: You may write about it
-      text: When it is fixed, or after 90 days. We read it first only if you want us to.
+response:
+  first: 1 day
+  updates: 1 week
 
-test:
-  - what: app.kelpie.example
-  - what: The apps for iPhone and Android
-  - what: The card terminals
-  - what: Shops that use us
-    allowed: false
+reward: From €100 to €15,000, depending on severity. You can donate it to charity instead.
+commitments:
+  - title: You can publish it
+    text: Once it’s fixed, or after 90 days.
+
+scope:
+  - asset: app.kelpie.example
+  - asset: Kelpie Pay for iPhone and Android
+  - asset: Card terminals
+  - asset: Shops that use Kelpie Pay
+    note: Report it to the shop.
+    in scope: false
 
 form:
   severity: [cvss 4.0]
 
 messages:
   - kind: known
-    text: "**We know about the TLS warning on status.kelpie.example.** It is fixed on Tuesday. You don’t have to report it."
+    text: "**We know about the TLS warning on status.kelpie.example** and will fix it on Tuesday. You don’t need to report it."

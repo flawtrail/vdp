@@ -1,56 +1,56 @@
-# A style sheet of your own
+# Custom CSS
 
-`look` in [page.yaml](PAGE.md#how-it-looks) is enough for most. For the rest, put a `style.css`
-beside it. It comes last, and the page's own rules lie in a [cascade layer][layer], so whatever you
-write wins without `!important`.
+`look` in [page.yaml](PAGE.md#look) is enough for most companies. For the rest, put a `style.css` next to
+it. It loads last, and the page's own rules are in [cascade layers][layer], so yours win without
+`!important`.
 
 ```css
-/* fonts beside page.yaml */
+/* A font next to page.yaml */
 @font-face { font-family: "Nordlys Sans"; src: url("/files/nordlys-sans.woff2"); font-weight: 400 800; }
-:root { --head: "Nordlys Sans"; --text: "Nordlys Sans"; }
+:root { --sk-font-display: "Nordlys Sans"; --sk-font-sans: "Nordlys Sans"; }
 
 .hero h1 { text-transform: lowercase; }
 ```
 
-## Values
+## Variables
 
 | | |
 |---|---|
-| `--brand`, `--on`, `--on-soft`, `--edge` | The top: behind, words, quieter words, lines |
-| `--bg`, `--card`, `--tint` | Behind the page, the boxes at the side, and boxes that stand out |
-| `--ink`, `--soft` | Words, and quieter words |
-| `--line`, `--edges` | Lines, and what is around a field |
-| `--go`, `--go-ink` | Buttons and what is chosen, and the words on them |
-| `--second` | Small details |
-| `--yes`, `--no` | "Yes, please" and "Not this" |
-| `--wax`, `--pressed`, `--paper`, `--flap` | The seal, the mark in it, and the envelope |
-| `--radius`, `--side` | Corners, and the space at the sides of the page |
-| `--head`, `--text`, `--head-weight` | Fonts |
+| `--sk-bg`, `--sk-panel`, `--sk-hover` | Backgrounds: the page, panels, and rows under the pointer |
+| `--sk-ink`, `--sk-ink-2`, `--sk-muted`, `--sk-faint` | Text, from strongest to weakest |
+| `--sk-line`, `--sk-line-strong` | Lines and borders |
+| `--sk-accent`, `--sk-accent-ink`, `--sk-accent-soft` | Your colour, text on it, and a light tint of it |
+| `--sk-focus` | The ring around what has focus |
+| `--sk-success`, `--sk-warning`, `--sk-danger`, `--sk-info` | Status colours. Each has a background, such as `--sk-success-soft` |
+| `--sk-radius-sm`, `-md`, `-lg` | Corners |
+| `--sk-font-sans`, `--sk-font-display`, `--sk-font-mono` | Fonts for text, headings and code |
+| `--side`, `--wide` | The page's side margins and its width |
 
-In the dark they have other values. Set them again in `@media (prefers-color-scheme: dark)`.
+Dark mode has other values. Set them again in `@media (prefers-color-scheme: dark)`.
 
-## Names
+## Class names
 
 These stay the same between versions.
 
 | | |
 |---|---|
-| `body.page-front`, `.page-rules`, `.page-report`, `.page-r` | Which page it is. The last one is the private page |
-| `.top`, `.logo`, `.hero`, `.title`, `.envelope`, `.seal` | The top |
-| `.button`, `.button.second`, `.button.small` | Buttons |
-| `.notice.away`, `.known`, `.closed`, `.news` | Messages |
-| `.promise`, `.test`, `.times`, `.sealed`, `.rules` | Parts of the front page and the rules |
-| `.form`, `.label`, `.hint`, `.error`, `.choice`, `.drop`, `.files`, `.score` | The form |
-| `.steps`, `.talk`, `.said`, `.me`, `.fact`, `.box` | The private page |
-| `.severity.critical`, `.high`, `.medium`, `.low` | How bad it is |
-| `.footer` | The bottom |
+| `body.page-front`, `.page-policy`, `.page-report`, `.page-private` | Which page it is. The last one is the reporter's private page |
+| `.bar`, `.logo`, `.links`, `.footer` | The top and the bottom |
+| `.hero`, `.times`, `.scope`, `.expect`, `.encryption` | The front page |
+| `.policy`, `.contents` | The policy |
+| `.form`, `.field`, `.drop`, `.files`, `.score` | The form |
+| `.steps`, `.talk`, `.said`, `.me`, `.fact`, `.credit` | The private page |
+| `.panel`, `.side`, `.messages` | Panels, the panel at the side, and announcements |
+| `.sk-button`, `.sk-button-primary` | Buttons |
+| `.sk-input`, `.sk-label`, `.sk-help`, `.sk-error`, `.sk-segmented` | Fields |
+| `.sk-badge`, `.sk-severity`, `.sk-notice` | Badges, severity and notices |
 
 Other names can change.
 
-## What it can't do
+## Limits
 
-The browser fetches nothing from other addresses for this page, so fonts and pictures have to lie
-beside `page.yaml`. That is on purpose: a style sheet that somebody has changed can't send what
-people write to anybody else.
+The browser loads nothing from other addresses on this page, so fonts and images have to be next to
+`page.yaml`. That's on purpose: CSS that someone has tampered with can't send what people write to
+another server.
 
 [layer]: https://developer.mozilla.org/en-US/docs/Web/CSS/@layer

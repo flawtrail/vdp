@@ -1,26 +1,22 @@
 # Security
 
-This page exists so that people can tell others about security holes. If you find one in the page
-itself, please tell us the same way that we would like others to be told: quietly, and first.
-
 **Please don't open a public issue.** On GitHub, go to the **Security** tab of this repository and
-choose **Report a vulnerability**. Only the maintainers see what you write there.
+choose **Report a vulnerability**. Only the maintainers see it.
 
-It helps to have the commit, what an attacker needs, and steps that show it on a page of your own.
+Include the commit, what an attacker needs, and steps to reproduce it on a page of your own.
 `pnpm dev nordlys` starts one in a few seconds.
 
-We read every report, tell you what we think, fix it, and publish an advisory with the fix. You are
-named in it if you like. Please don't write about it before the fix is out, or before 90 days have
-passed.
+We read every report, tell you our assessment, fix it, and publish an advisory with the fix. We credit
+you in it if you want. Please don't publish it before the fix is out, or before 90 days have passed.
 
-## What counts
+## In scope
 
-- reading a report or an answer without its key, from the server, its disk or on the way;
-- making the other side believe a message that they shouldn't: an answer that the company didn't
-  write, or one from somebody else than whoever reported;
-- finding out who reported, or that a certain box exists;
-- running code in the browser of somebody who reports, or at the company's desk;
+- reading a report or a reply without its key, from the server, its disk or in transit;
+- making one side accept a message that isn't from the other: a reply that the company didn't write, or
+  one from someone other than the reporter;
+- finding out who sent a report, or that a certain report exists;
+- running code in a reporter's browser, or on the company's computer through the command line tool;
 - taking the page down with little effort.
 
-What a taken-over server can do to visitors who come later is described in
-[docs/PROTOCOL.md](docs/PROTOCOL.md). If you know a way to make that better, we would love to hear it.
+[docs/PROTOCOL.md](docs/PROTOCOL.md) describes what a compromised server can do to later visitors. If you
+know how to improve on that, we'd love to hear it.

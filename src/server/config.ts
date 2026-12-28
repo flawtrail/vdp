@@ -43,10 +43,10 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   try {
     url = new URL(address);
   } catch {
-    wrong.push("ADDRESS has to say where people find the page, such as security.example.com.");
+    wrong.push("ADDRESS has to be the address of the page, such as security.example.com.");
   }
-  if (url && url.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) wrong.push("ADDRESS has to begin with https://. Browsers only seal a report on a page that arrived safely.");
-  if (url && (url.pathname !== "/" || url.search)) wrong.push("ADDRESS has to be a name of its own, without anything after it.");
+  if (url && url.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) wrong.push("ADDRESS has to begin with https://. Browsers only encrypt a report on a page that arrived safely.");
+  if (url && (url.pathname !== "/" || url.search)) wrong.push("ADDRESS has to be a host name without a path.");
   const owner = env.OWNER?.trim() ?? "";
   try {
     readOwner(owner);
@@ -62,6 +62,6 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     proxies: number("PROXIES", 0, 0, 5),
     limits: { hour: number("LIMIT_HOUR", FIRST.hour, 1, 10_000), day: number("LIMIT_DAY", FIRST.day, 1, 100_000), work: number("LIMIT_WORK", FIRST.work, 0, 24), unread: number("LIMIT_UNREAD_DAYS", FIRST.unread, 1, 365), quiet: number("LIMIT_QUIET_DAYS", FIRST.quiet, 30, 3650), disk: number("LIMIT_DISK_MB", FIRST.disk, 50, 1_000_000) },
   };
-  if (wrong.length) throw new Error(`The page can't start:\n${wrong.map((w) => `  ${w}`).join("\n")}`);
+  if (wrong.length) throw new Error(`The server can't start:\n${wrong.map((w) => `  ${w}`).join("\n")}`);
   return config;
 }

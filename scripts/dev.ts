@@ -1,6 +1,7 @@
 // Tries the page out: `pnpm dev nordlys` builds it, makes keys, and starts it with one of the
 // examples. What is sent there can be read and answered with the desk.
 import { spawn } from "node:child_process";
+import { watch } from "node:fs";
 import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,7 +31,14 @@ if (!(await stat(keys).catch(() => null))) {
 const company = JSON.parse(await readFile(keys, "utf8")) as Company;
 await writeFile(join(page, "key.txt"), await new Desk(company).key());
 
-console.log(`\n  ${company.name}: ${address}\n  Read what comes: node src/desk/main.ts look --desk ${join(root, "desk").replaceAll("\\", "/")}\n`);
-const server = spawn(process.execPath, ["--watch-path=src/server", "--watch-path=src/shared", "--watch-path=locales", "--watch-path=dist", "--watch-preserve-output", "src/server/main.ts"], { stdio: "inherit", env: { ...process.env, ADDRESS: address, OWNER: ownerOfSecret(company.secret), PORT: o.port, DATA: join(root, "box"), PAGE: page, LIMIT_HOUR: "1000" } });
+console.log(`\n  ${company.name}: ${address}\n  Read the reports: pnpm desk fetch --desk ${join(root, "desk").replaceAll("\\", "/")}\n`);
+if (!o["no-build"]) {
+  let soon: NodeJS.Timeout | undefined;
+  watch("src", { recursive: true }, () => {
+    clearTimeout(soon);
+    soon = setTimeout(() => make().catch((e) => console.error(String(e))), 150);
+  });
+}
+const server = spawn(process.execPath, ["--watch-path=locales", "--watch-path=dist", "--watch-preserve-output", "dist/server/main.js"], { stdio: "inherit", env: { ...process.env, ADDRESS: address, OWNER: ownerOfSecret(company.secret), PORT: o.port, DATA: join(root, "box"), PAGE: page, LIMIT_HOUR: "1000" } });
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => server.kill());
 server.on("exit", (code) => process.exit(code ?? 0));

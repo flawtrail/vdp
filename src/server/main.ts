@@ -12,18 +12,18 @@ const { version } = JSON.parse(readFileSync(new URL("../../package.json", import
 try {
   const config = readConfig(process.env);
   const [store, built, locales] = await Promise.all([Store.open(config.data), readBuilt(), readLocales()]);
-  for (const name of store.broken) log(`The box ${name} can't be read. It is left as it is.`);
+  for (const name of store.broken) log(`The box ${name} can't be read. Nothing in it was changed.`);
   const sites = new Sites(config, log);
   await sites.refresh();
-  if (!sites.now && !config.folder) log("No page has been published yet. The page is made from Flawtrail, or with `pnpm desk publish`.");
+  if (!sites.now && !config.folder) log("No page has been published yet. Publish it from Flawtrail, or with `pnpm desk publish`.");
   const server = makeApp({ config, store, sites, built, locales, version, log });
   await new Promise<void>((ready, failed) => server.once("error", failed).listen(config.port, ready));
   log(`Listening on port ${config.port} for ${config.address}.`);
 
   const tidy = async () => {
     const { dropped, removed } = await store.tidy(config.limits.unread, config.limits.quiet);
-    if (dropped.length) log(`Deleted, because nobody fetched it in ${config.limits.unread} days: ${dropped.join(", ")}.`);
-    if (removed.length) log(`Deleted, because nothing has happened in ${config.limits.quiet} days: ${removed.join(", ")}.`);
+    if (dropped.length) log(`Deleted, because it wasn't fetched within ${config.limits.unread} days: ${dropped.join(", ")}.`);
+    if (removed.length) log(`Deleted, because it was inactive for ${config.limits.quiet} days: ${removed.join(", ")}.`);
   };
   await tidy();
   const fail = (e: unknown) => log(`Something went wrong: ${(e as Error).message}`);

@@ -32,7 +32,7 @@ export class Desk {
     const res = await fetch(`${this.#at}/api/desk${path}`, { method, headers: { authorization: signature(secret, address, method, `/api/desk${path}`, body), "content-type": "application/octet-stream" }, ...(method === "GET" ? {} : { body: body as BodyInit }), redirect: "error" });
     if (res.ok) return res;
     const said = (await res.json().catch(() => null)) as { message?: string } | null;
-    throw new Error(said?.message ?? `The page answered ${res.status}.`);
+    throw new Error(said?.message ?? `The server returned ${res.status}.`);
   }
   status = async (): Promise<Status> => Status.parse(await (await this.#ask("GET", "/status")).json());
   fetch = async (w: Waiting): Promise<Uint8Array> => new Uint8Array(await (await this.#ask("GET", `/boxes/${w.box}/${w.id}`)).arrayBuffer());
@@ -50,9 +50,9 @@ export class Desk {
     }));
     const recipient = await recipientOf(this.#company.identity);
     return [
-      ...(key != null && key !== (await this.key()) ? ["The page shows a key that isn't yours, or one from before."] : []),
-      ...(form?.includes("age1") && !(form.includes(recipient) && form.includes(ownerOfSecret(this.#company.secret))) ? ["The form seals reports with a key that isn't yours."] : []),
-      ...(last && (!published || published < last) ? ["The page there is older than the last one you sent."] : []),
+      ...(key != null && key !== (await this.key()) ? ["The public key on the page isn't your current one."] : []),
+      ...(form?.includes("age1") && !(form.includes(recipient) && form.includes(ownerOfSecret(this.#company.secret))) ? ["The form encrypts reports with a key that isn't yours."] : []),
+      ...(last && (!published || published < last) ? ["The page on the server is older than the last one you published."] : []),
     ];
   }
   /** Tells the page that it is safely here, so it can go away there. */

@@ -1,6 +1,16 @@
+/* The page is Flawtrail's design (packages/design in flawtrail/flawtrail) with page.css on top.
+   A company's own style.css is in no layer, so it is stronger than all of this. */
+@layer base, components, page;
 @import "@fontsource-variable/inter/index.css";
 @import "@fontsource-variable/manrope/index.css";
+@import "@fontsource-variable/jetbrains-mono/index.css";
 @import "@fontsource-variable/hanken-grotesk/index.css";
 @import "@fontsource-variable/ibm-plex-sans/index.css";
-@import "@fontsource-variable/jetbrains-mono/index.css";
+@import "@fontsource-variable/lora/index.css";
+@import "@fontsource-variable/schibsted-grotesk/index.css";
+@import "@fontsource-variable/source-sans-3/index.css";
+@import "@fontsource-variable/source-serif-4/index.css";
+@import "@flawtrail/design/font-fallbacks.css";
+@import "@flawtrail/design/styles.css";
+@import "@flawtrail/design/system.css";
 @import "./page.css";

@@ -55,7 +55,7 @@ class Refused extends Error {
   }
 }
 
-const unsealed = () => new Refused(400, "sealed", "Only sealed envelopes are taken here.");
+const unsealed = () => new Refused(400, "sealed", "Only encrypted reports are accepted here.");
 
 /**
  * The browser runs only what comes from here, and asks nobody else for anything. So neither a
@@ -82,9 +82,9 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
   function full(): Refused {
     if (Date.now() - told > 3_600_000) {
       told = Date.now();
-      log(`The letterbox is full: ${config.limits.disk} MB. Fetch what is waiting, or raise LIMIT_DISK_MB.`);
+      log(`The disk limit of ${config.limits.disk} MB is reached. Download the waiting reports, or raise LIMIT_DISK_MB.`);
     }
-    return new Refused(507, "full", "The letterbox is full.");
+    return new Refused(507, "full", "There isn't room for more reports right now.");
   }
   const names = Object.fromEntries([...locales].map(([l, w]) => [l, w.language]));
   const secure = config.address.startsWith("https:");
@@ -98,7 +98,7 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
   /** An envelope can be large, so it goes from the disk to them without lying in the memory. */
   async function hand(req: IncomingMessage, res: ServerResponse, found: { path: string; size: number }): Promise<void> {
     const leave = inside.enter([["reading", 300], ...each("reading", addressOf(req, config.proxies), 8)]);
-    if (!leave) throw new Refused(429, "limit", "Wait until the others have come.");
+    if (!leave) throw new Refused(429, "limit", "Too many uploads at once. Try again in a moment.");
     res.once("close", leave);
     const file = await open(found.path);
     res.writeHead(200, { ...SAFE, "cache-control": "no-store", "content-type": "application/octet-stream", "content-length": found.size });
@@ -109,8 +109,8 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
   /** How long a body is has to be said first, and Node reads no more than that. */
   function check(req: IncomingMessage, most: number): void {
     const length = Number(req.headers["content-length"] ?? NaN);
-    if (!Number.isInteger(length) || length < 0) throw new Refused(411, "length", "Say how long it is.");
-    if (length > most) throw new Refused(413, "size", `That is more than ${Math.floor(most / MB)} MB.`);
+    if (!Number.isInteger(length) || length < 0) throw new Refused(411, "length", "Content-Length is required.");
+    if (length > most) throw new Refused(413, "size", `The limit is ${Math.floor(most / MB)} MB.`);
   }
   /** Without closing the connection when we stop reading, so that they hear why. */
   async function* partsOf(req: IncomingMessage): AsyncGenerator<Buffer> {
@@ -189,11 +189,11 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
   function allow(from: From, known: boolean): void {
     if (store.size >= room * (known ? 1 : ROOM)) throw full();
     const { begun, sent } = limits(from, known);
-    if (!counter.fits([...begun, ...sent])) throw new Refused(429, "limit", "That is many for now.");
+    if (!counter.fits([...begun, ...sent])) throw new Refused(429, "limit", "Too many requests. Try again later.");
   }
   function task(req: IncomingMessage, res: ServerResponse, url: URL): void {
     const size = Number(url.searchParams.get("size") ?? "0");
-    if (!Number.isInteger(size) || size < 0) throw new Refused(400, "size", "Say how large it is.");
+    if (!Number.isInteger(size) || size < 0) throw new Refused(400, "size", "The size is missing.");
     const key = doorOf(req);
     const known = !!key && store.has(boxOf(key));
     allow(addressOf(req, config.proxies), known);
@@ -202,28 +202,28 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
 
   async function box(req: IncomingMessage, res: ServerResponse, name: string, id: string | undefined): Promise<void> {
     const site = sites.now;
-    if (!isBox(name) || !site) throw new Refused(404, "missing", "There is nothing here.");
+    if (!isBox(name) || !site) throw new Refused(404, "missing", "Not found.");
     const key = doorOf(req);
-    if (!key) throw new Refused(400, "door", "The door is missing.");
+    if (!key) throw new Refused(400, "door", "The Authorization header is missing.");
     // Seen without looking whether there is such a box, so nobody learns that either.
-    if (boxOf(key) !== name) throw new Refused(404, "missing", "There is nothing here.");
+    if (boxOf(key) !== name) throw new Refused(404, "missing", "Not found.");
     const known = store.opens(name, key);
 
     if (req.method === "POST" && !id) {
       const from = addressOf(req, config.proxies);
       allow(from, known);
-      if (!known && isClosed(site.page, now())) throw new Refused(403, "closed", "The page takes no new reports right now.");
-      check(req, site.page.form["largest report"] * MB * 1.02 + OWN);
-      if (!tasks.done(req.headers.work as string | undefined, Number(req.headers["content-length"]))) throw new Refused(403, "work", "The calculation is missing, or was used before.");
+      if (!known && isClosed(site.page, now())) throw new Refused(403, "closed", "New reports aren't accepted right now.");
+      check(req, site.page.form["max size"] * MB * 1.02 + OWN);
+      if (!tasks.done(req.headers.work as string | undefined, Number(req.headers["content-length"]))) throw new Refused(403, "work", "The proof of work is missing or was already used.");
       const leave = inside.enter(each("sending", from, 2));
-      if (!leave) throw new Refused(429, "limit", "Wait until the others are sent.");
+      if (!leave) throw new Refused(429, "limit", "Too many uploads at once. Try again in a moment.");
       const { begun, sent } = limits(from, known);
       counter.count(begun);
       try {
         const letters = await two(req);
         try {
           const made = known ? (await store.reply(name, letters), true) : await store.create(name, key, letters, today(site.page["time zone"], now()).slice(0, 4), site.page.reference ?? "VR");
-          if (!made) throw new Refused(409, "taken", "Send it again with a new link.");
+          if (!made) throw new Refused(409, "taken", "This link is already in use. Send the report again to get a new one.");
         } catch (e) {
           await Promise.all([store.forget(letters.own), store.forget(letters.company)]);
           throw e;
@@ -236,13 +236,13 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
       }
       return json(res, { number: store.look(name).number }, 201);
     }
-    if (!known) throw new Refused(404, "missing", "There is nothing here.");
+    if (!known) throw new Refused(404, "missing", "Not found.");
     if (req.method === "GET" && !id) return json(res, store.look(name));
     if (req.method === "GET" && id) {
       const found = store.find(name, id, "reporter");
       if (found) return hand(req, res, found);
     }
-    throw new Refused(404, "missing", "There is nothing here.");
+    throw new Refused(404, "missing", "Not found.");
   }
 
   // ── For the company, when it has signed what it asks ──
@@ -263,7 +263,7 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
       return json(res, { version: site.version });
     }
     const known = what === "boxes" && isBox(name) && store.has(name);
-    if (what === "boxes" && !known) throw new Refused(404, "missing", "There is nothing here.");
+    if (what === "boxes" && !known) throw new Refused(404, "missing", "Not found.");
     if (known && req.method === "POST" && !id) {
       check(req, ANSWER);
       const answer = await receive(partsOf(req));
@@ -288,7 +288,7 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
       if (found) return hand(req, res, found);
     }
     if (known && req.method === "DELETE" && (id ? await store.fetched(name, id) : await store.remove(name))) return json(res, { ok: true });
-    throw new Refused(404, "missing", "There is nothing here.");
+    throw new Refused(404, "missing", "Not found.");
   }
 
   // ── The pages ──
@@ -321,10 +321,10 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
   async function answer(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method !== "POST" && req.method !== "PUT" && (Number(req.headers["content-length"] ?? 0) || req.headers["transfer-encoding"])) {
       res.setHeader("connection", "close");
-      throw new Refused(400, "body", "This takes nothing with it.");
+      throw new Refused(400, "body", "This request can't have a body.");
     }
     const url = URL.parse(req.url ?? "/", "http://page");
-    if (!url) throw new Refused(400, "address", "That isn't an address.");
+    if (!url) throw new Refused(400, "address", "Invalid address.");
     const path = url.pathname;
     const parts = path.split("/");
     if (path === "/health") return json(res, { ok: true });
@@ -332,15 +332,15 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
       if (parts[2] === "desk") return desk(req, res, path);
       // Only the page's own code talks to these.
       const site = req.headers["sec-fetch-site"];
-      if (site && site !== "same-origin") throw new Refused(403, "elsewhere", "Only the page itself can ask for this.");
+      if (site && site !== "same-origin") throw new Refused(403, "elsewhere", "Requests from other sites aren't allowed.");
       if (path === "/api/task" && req.method === "GET") return task(req, res, url);
       if (parts[2] === "boxes" && parts[3] && parts.length <= 5) return box(req, res, parts[3], parts[4]);
-      throw new Refused(404, "missing", "There is nothing here.");
+      throw new Refused(404, "missing", "Not found.");
     }
-    if (req.method !== "GET" && req.method !== "HEAD") throw new Refused(405, "method", "Only GET works here.");
+    if (req.method !== "GET" && req.method !== "HEAD") throw new Refused(405, "method", "Only GET is allowed here.");
     if (parts[1] === "assets") {
       const file = built.files.get(parts[2] ?? "");
-      if (!file || parts.length > 3) throw new Refused(404, "missing", "There is nothing here.");
+      if (!file || parts.length > 3) throw new Refused(404, "missing", "Not found.");
       return send(res, 200, file.type, file.data, { "cache-control": "public, max-age=31536000, immutable" });
     }
 
@@ -355,13 +355,13 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
     if (path === "/robots.txt") return send(res, 200, "text/plain; charset=utf-8", "User-agent: *\nDisallow: /api/\n", { "cache-control": "no-cache" });
     if (parts[1] === "files") {
       const file = site.files.get(parts[2] ?? "");
-      if (!file || parts.length > 3) throw new Refused(404, "missing", "There is nothing here.");
+      if (!file || parts.length > 3) throw new Refused(404, "missing", "Not found.");
       // A picture can be a small page of its own when it is opened alone. Then it can do nothing.
       return send(res, 200, file.type, file.data, { "cache-control": keep, ...(file.type === "image/svg+xml" ? { "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" } : {}) });
     }
 
     const { languages } = site.page;
-    const make: Record<string, (c: pages.Ctx) => Html> = { "": pages.front, "/rules": pages.rules, "/report": pages.report, "/r": pages.privatePage };
+    const make: Record<string, (c: pages.Ctx) => Html> = { "": pages.front, "/policy": pages.policy, "/report": pages.report, "/r": pages.privatePage };
     const chosen = languages.includes(parts[1]!) ? parts[1]! : null;
     const rest = (chosen ? path.slice(chosen.length + 1) : path).replace(/\/$/, "");
     if (!chosen && make[rest]) {
