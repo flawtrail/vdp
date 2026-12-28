@@ -7,6 +7,8 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 5 }
     groups: { minor-and-patch: { update-types: [minor, patch] } }
+    # They describe the Node.js that runs the page, which stays on 24 until we move it, here and below.
+    ignore: [{ dependency-name: "@types/node", update-types: ["version-update:semver-major"] }]
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
