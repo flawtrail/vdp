@@ -14,8 +14,9 @@ import type { Config } from "./config.ts";
 import type { Html } from "./html.ts";
 import { addressOf, Counter, each, type From, hardness, Inside, quickly, Tasks } from "./limits.ts";
 import * as pages from "./pages.ts";
+import { preview } from "./preview.ts";
 import { isClosed } from "./promises.ts";
-import type { Sites } from "./site.ts";
+import { readDraft, type Site, type Sites } from "./site.ts";
 import { type Arrived, Full, type Store } from "./store.ts";
 
 const MB = 1024 * 1024;
@@ -262,6 +263,19 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
       });
       return json(res, { version: site.version });
     }
+    if (what === "preview" && req.method === "POST") {
+      check(req, PAGE);
+      const leave = inside.enter([["previewing", 4]]);
+      if (!leave) throw new Refused(429, "limit", "Too many previews at once. Try again in a moment.");
+      try {
+        const body = await buffer(req);
+        signed(hash(body));
+        // Nobody else sees it: it isn't kept, and the log doesn't mention it.
+        return showDraft(res, body);
+      } finally {
+        leave();
+      }
+    }
     const known = what === "boxes" && isBox(name) && store.has(name);
     if (what === "boxes" && !known) throw new Refused(404, "missing", "Not found.");
     if (known && req.method === "POST" && !id) {
@@ -283,6 +297,11 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
       const status: Status = { version, address: config.address, key: sites.now?.key ?? "", published: sites.now?.published ?? null, waiting: store.waiting() };
       return json(res, status);
     }
+    if (what === "page" && req.method === "GET") {
+      const sent = await sites.sent();
+      if (!sent) throw new Refused(404, "missing", "No page has been published on this server.");
+      return send(res, 200, "application/octet-stream", sent);
+    }
     if (known && req.method === "GET" && id) {
       const found = store.find(name, id, "company");
       if (found) return hand(req, res, found);
@@ -291,7 +310,25 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
     throw new Refused(404, "missing", "Not found.");
   }
 
+  /** What the company asked to see of a page that isn't published yet. */
+  function showDraft(res: ServerResponse, draft: Uint8Array): void {
+    const wrong = (message: string) => new Refused(400, "page", message);
+    let read: ReturnType<typeof readDraft>;
+    try {
+      read = readDraft(draft, config);
+    } catch (e) {
+      throw wrong((e as Error).message);
+    }
+    const { site, show, data } = read;
+    if (show.page === "data") return json(res, { page: data });
+    if (!site.page.languages.includes(show.language)) throw wrong(`${show.language} isn't listed under languages.`);
+    const whole = preview(pages[show.page](ctxOf(site, show.language)), site, built);
+    if (!whole) throw new Refused(413, "size", "The texts and the CSS of this page are too large for a preview.");
+    send(res, 200, "text/html; charset=utf-8", whole);
+  }
+
   // ── The pages ──
+  const ctxOf = (site: Site, language: string): pages.Ctx => ({ site, language, words: locales.get(language) ?? locales.get("en")!, built, names, owner: config.owner, now: now() });
   const best = (req: IncomingMessage, languages: string[]): string => {
     const asked = String(req.headers["accept-language"] ?? "").slice(0, 500).split(",").map((part) => {
       const [l = "", q] = part.trim().split(";q=");
@@ -368,7 +405,7 @@ export function makeApp({ config, store, sites, built, locales, version, log, no
       return send(res, 302, "text/plain", "", { location: `/${best(req, languages)}${rest}`, vary: "accept-language" });
     }
     const language = chosen ?? best(req, languages);
-    const ctx: pages.Ctx = { site, language, words: locales.get(language) ?? locales.get("en")!, built, names, owner: config.owner, now: now() };
+    const ctx = ctxOf(site, language);
     const found = make[rest];
     return found ? page(res, keptPage(`${site.version} ${language}${rest}`, site.version, () => found(ctx))) : page(res, keptPage(`${site.version} ${language} missing`, site.version, () => pages.missing(ctx)), 404);
   }

@@ -2,9 +2,9 @@
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hash, join as bytes, utf8 } from "../shared/bytes.ts";
-import { unpack } from "../shared/letters.ts";
-import { type Page, readPage } from "../shared/page.ts";
-import { PAGE_FILE, Publication, readKey, typeOf } from "../shared/publication.ts";
+import { type Attached, unpack } from "../shared/letters.ts";
+import { type Page, readPage, written } from "../shared/page.ts";
+import { Draft, PAGE_FILE, Publication, readKey, type Show, typeOf } from "../shared/publication.ts";
 import { SIGNATURE_BYTES, signedBy } from "../shared/sign.ts";
 import type { Config } from "./config.ts";
 import { theme } from "./theme.ts";
@@ -64,22 +64,36 @@ export function readPublication(sent: Uint8Array, config: Config, newerThan: str
   const [signature, content] = [sent.subarray(0, SIGNATURE_BYTES), sent.subarray(SIGNATURE_BYTES)];
   if (!signedBy(config.owner, "page", config.address, content, signature)) throw new Error("This page isn't signed by OWNER for this address.");
   const { letter, files } = unpack(content);
-  const { at, key, address } = Publication.parse(letter);
+  return siteFrom(Publication.parse(letter), files, config, newerThan).site;
+}
+/**
+ * A page that isn't published yet. It comes without the company's signature on it, on purpose: with
+ * one, whoever has this server could publish a draft that isn't finished. The request is signed as
+ * always, but that signature is no good for a page.
+ */
+export function readDraft(content: Uint8Array, config: Config): { site: Site; show: Show; data: unknown } {
+  const { letter, files } = unpack(content);
+  const draft = Draft.parse(letter);
+  const { site, yaml } = siteFrom(draft, files, config, null);
+  return { site, show: draft.show, data: written(yaml) };
+}
+function siteFrom({ at, key, address }: Publication, files: Attached[], config: Config, newerThan: string | null): { site: Site; yaml: string } {
   if (address !== config.address) throw new Error(`This page was made for ${address}.`);
   if (newerThan && at <= newerThan) throw new Error("A newer version of the page is already published.");
-  const yaml = files.find((f) => f.name === PAGE_FILE);
-  if (!yaml) throw new Error("page.yaml is missing.");
+  const file = files.find((f) => f.name === PAGE_FILE);
+  if (!file) throw new Error("page.yaml is missing.");
   const beside = new Map<string, Beside>();
   let size = 0;
   for (const f of files) {
-    if (f === yaml) continue;
+    if (f === file) continue;
     const type = typeOf(f.name);
     if (!type) throw new Error(`${f.name} isn't a file type that a page can have.`);
     if ((size += f.data.length) > LARGEST) throw new Error("The files are more than 8 MB in total.");
     // A copy, so that the rest of what came can be let go.
     beside.set(f.name, { type, data: f.data.slice() });
   }
-  return makeSite(new TextDecoder().decode(yaml.data), key, beside, config.owner, config.address, at);
+  const yaml = new TextDecoder().decode(file.data);
+  return { site: makeSite(yaml, key, beside, config.owner, config.address, at), yaml };
 }
 
 export class Sites {
@@ -113,6 +127,14 @@ export class Sites {
       if (text !== this.#problem) this.#log(`${text}\n${this.now ? "The previous version stays up." : "There is no page to show."}`);
       this.#problem = text;
     }
+  }
+  /** What the company published last, to the byte. */
+  async sent(): Promise<Uint8Array | null> {
+    if (this.#config.folder) return null;
+    return readFile(this.#file).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT") return null;
+      throw e;
+    });
   }
   async publish(sent: Uint8Array): Promise<Site> {
     if (this.#config.folder) throw new Error("This page is read from a folder, so change it there.");

@@ -747,7 +747,7 @@
         },
         "email": {
           "default": false,
-          "description": "Lets people leave an address for a notification when you reply. Flawtrail sends it",
+          "description": "Lets people leave an email address. You have to email them yourself when you reply",
           "type": "boolean"
         },
         "max size": {

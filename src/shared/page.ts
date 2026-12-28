@@ -1,7 +1,7 @@
 // page.yaml: all that a company says on its page, and how the page looks. Flawtrail writes this
 // file, or somebody keeps it in Git. docs/PAGE.md explains each part, and page.schema.json is made
 // from what is here, for editors that help while you write.
-import { LineCounter, parseDocument } from "yaml";
+import { LineCounter, parse, parseDocument } from "yaml";
 import * as z from "zod";
 import { type Period, readSpan } from "./dates.ts";
 import { SEVERITIES } from "./letters.ts";
@@ -80,7 +80,7 @@ export const Page = z.strictObject({
     .strictObject({
       severity: z.array(z.enum(["level", "cvss 4.0", "cvss 3.1"])).default(["level", "cvss 4.0", "cvss 3.1"]).describe("How people can rate the severity. They can always leave it out"),
       questions: z.array(z.union([Words, Question])).max(10).default([]).describe("Your own questions"),
-      email: z.boolean().default(false).describe("Lets people leave an address for a notification when you reply. Flawtrail sends it"),
+      email: z.boolean().default(false).describe("Lets people leave an email address. You have to email them yourself when you reply"),
       "max size": z.number().int().min(1).max(200).default(25).describe("Of a report with its attachments, in MB"),
     })
     .prefault({}),
@@ -165,6 +165,9 @@ export function readPage(yaml: string): Page {
     return [`${where(issue.path)}${issue.path.join(".") || "The file"} ${said}`];
   }
 }
+
+/** The same file as it was written, without what follows from what isn't there. Only for one that `readPage` has read. */
+export const written = (yaml: string): unknown => parse(yaml, { merge: false, maxAliasCount: 0 });
 
 /** A question of the company's own is a text, or a text with more around it. */
 export const questionOf = (a: Page["form"]["questions"][number]): z.infer<typeof Question> => (typeof a === "object" && "question" in a ? (a as z.infer<typeof Question>) : { question: a });

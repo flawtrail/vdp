@@ -91,6 +91,21 @@ it("sends the page, fetches a report and answers it", async () => {
   expect(site.store.has(keys.box)).toBe(false);
 });
 
+it("gets the page back, and never over something else", async () => {
+  const [page, copy] = [join(folder, "page"), join(folder, "copy")];
+  const yaml = await readFile(join(page, "page.yaml"), "utf8");
+  expect(await desk("pull", copy)).toMatch(/^page\.yaml saved in/);
+  expect(await readFile(join(copy, "page.yaml"), "utf8")).toBe(yaml);
+  // The same is no reason to stop, and what isn't published stays as it is.
+  await writeFile(join(copy, "notes.txt"), "mine");
+  expect(await desk("pull", copy)).toContain("saved in");
+  await writeFile(join(copy, "page.yaml"), `${yaml}# not done yet\n`);
+  expect(await desk("pull", copy)).toMatch(/^failed: page\.yaml in .* isn't the same as on the server\. Nothing was changed\./);
+  expect(await readFile(join(copy, "page.yaml"), "utf8")).toContain("# not done yet");
+  expect(await readFile(join(copy, "notes.txt"), "utf8")).toBe("mine");
+  expect(await desk("pull")).toMatch(/^failed: The folder is missing/);
+});
+
 it("goes on when somebody sends what can't be read", async () => {
   const { identity } = site.company;
   // Sealed right, with nonsense inside. Anybody can make one, because the key is public.

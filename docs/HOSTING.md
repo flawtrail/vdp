@@ -74,8 +74,9 @@ set `PAGE` to it. The server reads it again when something changes. `pnpm desk s
 ## Backups
 
 There is little to lose on the server. Reports leave it when you download them, and you can publish the
-page again. `DATA` only has the reports that are waiting and the replies that people haven't read yet. All
-of it is encrypted, so a copy is safe to store anywhere.
+page again. If you have lost your copy of the page, `pnpm desk pull <folder>` gets it back from the server.
+`DATA` only has that page, which is public, the reports that are waiting and the replies that people
+haven't read yet. The reports and replies are encrypted, so a copy is safe to store anywhere.
 
 What you need a backup of is your keys.
 

@@ -15,6 +15,7 @@ const HELP = `Read and answer reports from the terminal.
 
   pnpm desk setup <address> <name>     create your keys and a page to start from
   pnpm desk publish <folder>           publish the page in that folder
+  pnpm desk pull <folder>              get the published page back into a folder
   pnpm desk fetch                      download and decrypt new reports
   pnpm desk reply <number> <text>      reply to the reporter
   pnpm desk delete <number or box>     delete a report from the server
@@ -71,6 +72,24 @@ async function publish(folder = ""): Promise<void> {
   }
   await writeFile(join(o.desk, "published.txt"), `${await (await desk()).publish(yaml, beside)}\n`);
   console.log(`Published at ${page.address}.`);
+}
+
+/** For whoever lost the folder. Nothing in it is written over: what differs there may be what somebody is working on. */
+async function pull(folder = ""): Promise<void> {
+  if (!folder) throw new Error("The folder is missing: pnpm desk pull <folder>");
+  const { at, files } = await (await desk()).published();
+  const differs = async ({ name, data }: Attached) => {
+    const here = await readFile(join(folder, name)).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT") return null;
+      throw e;
+    });
+    return here && !here.equals(data) ? [name] : [];
+  };
+  const other = (await Promise.all(files.map(differs))).flat();
+  if (other.length) throw new Error(`${other.join(", ")} in ${folder} isn't the same as on the server. Nothing was changed. Choose another folder.`);
+  await mkdir(folder, { recursive: true });
+  for (const { name, data } of files) await writeFile(join(folder, name), data);
+  console.log(`${files.map((f) => f.name).join(", ")} saved in ${folder}, as published ${at.slice(0, 10)}.`);
 }
 
 /** What a stranger wrote may only be text here: nothing that moves the cursor, or turns the text around. */
@@ -203,6 +222,7 @@ try {
   if (o.help || !command) console.log(HELP);
   else if (command === "setup") await setup(rest[0], rest.slice(1).join(" "));
   else if (command === "publish") await publish(rest[0]);
+  else if (command === "pull") await pull(rest[0]);
   else if (command === "fetch") await fetchNew();
   else if (command === "reply") await reply(rest[0], rest.slice(1).join(" "));
   else if (command === "delete") {

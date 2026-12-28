@@ -86,26 +86,78 @@ Every request is signed. There is no password:
 Authorization: Flawtrail <time> <24 random hex> <SHA-256 of the body> <signature>
 ```
 
-The signature has the purpose `desk`, and covers the address of the page, the method, the path, the time,
-the random part and the hash. The server accepts each one once, and only within five minutes.
+The signature has the purpose `desk`. What it is about is one line with a space between each part, and the
+content is the hash as it stands in the header:
+
+```
+<address of the page> <method> <path> <time> <24 random hex>
+```
+
+The time is ISO 8601 in UTC. The path begins with `/api/desk`. The server accepts each request once, and only
+within five minutes.
 
 | | |
 |---|---|
 | `GET /api/desk/status` | What is waiting, and which version of the page is published |
 | `PUT /api/desk/page` | Publish the page |
+| `GET /api/desk/page` | Get the published page back, exactly as it was sent |
+| `POST /api/desk/preview` | See a page before it is published |
 | `GET /api/desk/boxes/<box>/<id>` | Download a message |
 | `DELETE /api/desk/boxes/<box>/<id>` | Confirm that it has been downloaded |
 | `POST /api/desk/boxes/<box>` | Reply |
 | `DELETE /api/desk/boxes/<box>` | Delete the conversation |
 
+What is refused is answered with `{ "error", "message" }`: a short code, and an explanation.
+
 **The page** is a message with the purpose `page`: `page.yaml`, the files next to it, `key.txt`, the address
-and the time. The server refuses one that isn't newer than what it has.
+and the time. It isn't encrypted, because all of it is public. The body is the signature and the content,
+and the signature covers the address of the page where other messages have the box and the recipient. The
+letter is
+
+```
+{ "v": 1, "address": "https://security.example.com", "at": "2026-12-28T09:00:00.000Z", "key": the text of key.txt }
+```
+
+`page.yaml` can be written as JSON, which is YAML too. The server refuses a page that isn't newer than what
+it has, and one with a mistake in it (400 `page`, and the message says where).
+
+`GET /api/desk/page` returns the same bytes, so a company that has lost its copy can get it back, check the
+signature, and see that nothing has changed. The answer is 404 `missing` when nothing has been published, or
+when the server reads the page from a folder.
+
+**A preview** shows a page that isn't published yet. The body is the content only, **without the company's
+signature on it**, because the server could publish a signed draft. The request is signed like every other,
+but that signature has the purpose `desk`, so it can't be used to publish. The letter has one more field:
+
+| `show` | The answer |
+|---|---|
+| `{ "page": "front", "language": "en" }`, or `policy` or `report` | That page as one HTML document |
+| `{ "page": "data" }` | `{ "page": … }`: what `page.yaml` says, as JSON, without the default values |
+
+The checks and the messages are the same as when a page is published. The server doesn't store or log the
+draft. It makes up to four previews at a time (429 `limit`).
+
+The document is at most 1.5 MB and needs nothing else. The CSS is in it, pictures and fonts are `data:`
+addresses, there are no scripts, links lead nowhere, and the form can't be sent. If the files don't fit,
+pictures are left out first, then the logo, then fonts. If the texts and the CSS alone are too large, the
+answer is 413 `size`.
+
+The answer comes from a server that may be compromised. Show the document in an `<iframe sandbox srcdoc>`, on
+a page with the policy `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:`, and
+let someone read what `data` returned before you sign it.
 
 Each time the company checks for reports, it also requests `/key.txt` and the form as an ordinary visitor,
 compares the keys in them with its own, and compares the time of the page with the last one it published.
 
-**key.txt** can be used with `age -R` as it is. One line in it has the company's signature. It has a single
-key: `age` encrypts to every key in such a file, so a file with two is refused.
+**key.txt** can be used with `age -R` as it is. It has a single key: `age` encrypts to every key in such a
+file, so a file with two is refused. Two of its comments mean something:
+
+```
+# made <day>
+# signed <signature in hex>
+```
+
+The signature has the purpose `page`, is about `key`, and its content is `<day> <public key>`.
 
 ## What the server knows
 
@@ -134,7 +186,8 @@ An attacker **can**
 - withhold or delete what is there. A message in the middle of a conversation is missed, because messages
   are numbered. A whole report that never arrives, or the latest message, isn't. The server assigns the
   report numbers, so they prove nothing;
-- see who visits, from then on.
+- see who visits, from then on;
+- read the pages that you preview before you publish them, and show you something else in the preview.
 
 ## If a link is lost
 

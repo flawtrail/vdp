@@ -119,7 +119,7 @@ scope:
 |---|---|
 | `severity` | How people can rate the severity: `[level, cvss 4.0, cvss 3.1]`, or some of them. They can always choose *Not sure*. |
 | `questions` | Your own questions, up to ten. |
-| `email` | `true` lets people leave an email address to be notified when you reply. |
+| `email` | `true` lets people leave an email address. The page tells them that you use it to let them know when you reply, and you have to send that email yourself. |
 | `max size` | The limit for a report with its attachments, in MB. The default is 25, and the most is 200. |
 
 ```yaml

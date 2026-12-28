@@ -1,10 +1,10 @@
 // The company's side of the talk with the page. The plugin for Flawtrail does the same.
 import { signature, Status, type Waiting } from "../shared/desk.ts";
-import { type Attached, heading, type Message, pack, type Place, readLetter, type Report, send, type State } from "../shared/letters.ts";
-import { PAGE_FILE, writeKey } from "../shared/publication.ts";
+import { type Attached, heading, type Message, pack, type Place, readLetter, type Report, send, type State, unpack } from "../shared/letters.ts";
+import { PAGE_FILE, Publication, type Show, writeKey } from "../shared/publication.ts";
 import { join } from "../shared/bytes.ts";
 import { recipientOf } from "../shared/seal.ts";
-import { ownerOfSecret, sign } from "../shared/sign.ts";
+import { ownerOfSecret, sign, SIGNATURE_BYTES, signedBy } from "../shared/sign.ts";
 
 export interface Company {
   address: string;
@@ -66,12 +66,25 @@ export class Desk {
   tell = (to: Reporter, place: Place, what: Partial<Pick<State, "step" | "reason" | "score" | "next" | "publish">>) => this.#answer(to, { ...heading(to.box, place), kind: "state", ...what }, []);
 
   key = async (): Promise<string> => writeKey(this.#company.name, await recipientOf(this.#company.identity), this.#company.made, this.#company.secret);
+  #parcel = async (at: string, yaml: string, beside: Attached[], show?: Show) =>
+    pack({ letter: { v: 1, address: this.#company.address, at, key: await this.key(), ...(show ? { show } : {}) } as never, files: [{ name: PAGE_FILE, type: "text/yaml", data: new TextEncoder().encode(yaml) }, ...beside] });
   /** Sends the page and what lies beside it. */
   async publish(yaml: string, beside: Attached[]): Promise<string> {
     const { address, secret } = this.#company;
     const at = new Date().toISOString();
-    const content = pack({ letter: { v: 1, address, at, key: await this.key() } as never, files: [{ name: PAGE_FILE, type: "text/yaml", data: new TextEncoder().encode(yaml) }, ...beside] });
+    const content = await this.#parcel(at, yaml, beside);
     await this.#ask("PUT", "/page", join(sign(secret, "page", address, content), content));
     return at;
   }
+  /** The page as we published it last: page.yaml and the files beside it. The signature shows that it is ours, whatever the server says. */
+  async published(): Promise<{ at: string; files: Attached[] }> {
+    const { address, secret } = this.#company;
+    const sent = new Uint8Array(await (await this.#ask("GET", "/page")).arrayBuffer());
+    const [signature, content] = [sent.subarray(0, SIGNATURE_BYTES), sent.subarray(SIGNATURE_BYTES)];
+    if (!signedBy(ownerOfSecret(secret), "page", address, content, signature)) throw new Error("The page on the server isn't signed with your key.");
+    const { letter, files } = unpack(content);
+    return { at: Publication.parse(letter).at, files };
+  }
+  /** How a page would look, as one HTML document, or what its page.yaml says, as JSON. It goes without our signature: the server could publish a draft that has one. */
+  preview = async (yaml: string, beside: Attached[], show: Show): Promise<string> => (await this.#ask("POST", "/preview", await this.#parcel(new Date().toISOString(), yaml, beside, show))).text();
 }

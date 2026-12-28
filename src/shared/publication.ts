@@ -33,4 +33,10 @@ export const typeOf = (name: string): string | undefined => (/^[\w-][\w.-]{0,100
 
 export const Publication = z.object({ v: z.literal(1), address: z.url(), at: z.iso.datetime(), key: z.string().max(5000) });
 export type Publication = z.infer<typeof Publication>;
+/**
+ * A page to look at before it is published: the same parcel, and what of it to show. `data` is what
+ * page.yaml says, for tools that can't read YAML.
+ */
+export const Draft = Publication.extend({ show: z.discriminatedUnion("page", [z.object({ page: z.enum(["front", "policy", "report"]), language: z.string().max(20) }), z.object({ page: z.literal("data") })]) });
+export type Show = z.infer<typeof Draft>["show"];
 export const PAGE_FILE = "page.yaml";

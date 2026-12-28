@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type Company, Desk } from "../src/desk/client.ts";
 import { addressOf, each, hardness, Inside, quickly } from "../src/server/limits.ts";
+import { Sites } from "../src/server/site.ts";
 import { Store } from "../src/server/store.ts";
 import { join as bytes, utf8 } from "../src/shared/bytes.ts";
 import { signature } from "../src/shared/desk.ts";
@@ -459,6 +460,40 @@ describe("the page that the company publishes", () => {
     const stranger = { ...s.company, secret: makeSigningKeys().secret };
     expect(await said(await put(s, await publication(stranger, "2026-12-04T10:00:00.000Z", yaml("Evil"))))).toBe("This page isn't signed by OWNER for this address.");
     expect(await (await get("/en", {}, s)).text()).toMatch(/<title>.*Second<\/title>/);
+    await s.stop();
+  });
+  it("can be had back, to the byte, by the company and nobody else", async () => {
+    const s = await start();
+    const ask = (secret = s.company.secret) => fetch(`${s.address}/api/desk/page`, { headers: { authorization: signature(secret, s.address, "GET", "/api/desk/page", new Uint8Array()) } });
+    expect(await problem(await ask())).toEqual([404, "missing"]);
+    await expect(s.desk.published()).rejects.toThrow("No page has been published on this server.");
+    const at = "2026-12-01T10:00:00.000Z";
+    const yaml = `name: First\naddress: ${s.address}\n`;
+    const sent = await publication(s.company, at, yaml);
+    await put(s, sent);
+    // One that is refused isn't what is published.
+    await put(s, await publication(s.company, "2026-12-02T10:00:00.000Z", `${yaml}colour: red\n`));
+    const res = await ask();
+    expect([res.status, res.headers.get("content-type"), res.headers.get("cache-control")]).toEqual([200, "application/octet-stream", "no-store"]);
+    expect(Buffer.from(await res.arrayBuffer()).equals(sent)).toBe(true);
+    expect(await s.desk.published()).toEqual({ at, files: [{ name: "page.yaml", type: "text/yaml", data: utf8(yaml) }] });
+    expect(await problem(await ask(makeSigningKeys().secret))).toEqual([401, "signature"]);
+    // A server that somebody has taken over can't give us a page of its own.
+    sent[sent.length - 2]! ^= 1;
+    await writeFile(join(s.data, "page.published"), sent);
+    await expect(s.desk.published()).rejects.toThrow("isn't signed with your key");
+    await s.stop();
+  });
+  it("isn't there to be had when it is read from a folder", async () => {
+    const s = await start();
+    const folder = join(s.data, "page");
+    await mkdir(folder);
+    await writeFile(join(folder, "page.yaml"), `name: From Git\naddress: ${s.address}\n`);
+    await writeFile(join(folder, "key.txt"), await s.desk.key());
+    await s.publish("nordlys");
+    const sites = new Sites({ ...s.config, folder }, () => {});
+    await sites.refresh();
+    expect([sites.now?.page.name, await sites.sent()]).toEqual(["From Git", null]);
     await s.stop();
   });
   it("takes no reports while it is paused, but answers still come through", async () => {
