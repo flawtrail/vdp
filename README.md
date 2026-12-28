@@ -65,6 +65,7 @@ on it can use your public key and encrypt the report themselves with [age](https
 
 ## Documentation
 
+- [The short guide](https://flawtrail.com/docs/vdp), and [what it looks like](https://flawtrail.com/vdp)
 - [page.yaml](docs/PAGE.md): everything you can set
 - [Custom CSS](docs/STYLE.md)
 - [Hosting](docs/HOSTING.md)
