@@ -12,8 +12,8 @@ neither can anyone who breaks into it.
 ![The front page of an invented power company](docs/pictures/front.png)
 
 It's a small server of its own: one container and one folder of encrypted files, no database. Your
-company has the keys. A plugin for [Flawtrail](https://flawtrail.com) will handle the reports. Until
-then, there is a command line tool.
+company has the keys. The plugin [Letterbox](https://flawtrail.com/plugins/letterbox) brings the reports
+into [Flawtrail](https://flawtrail.com), and you reply from there. There is a command line tool too.
 
 **This is version 0.1, and no one outside the project has reviewed the encryption yet.** Try it out,
 but don't use it for real reports before that has happened.

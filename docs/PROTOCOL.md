@@ -48,7 +48,8 @@ missing, both sides are told that something was withheld or deleted. `seen` is t
 other side that the sender had read. It places a reply after what it replies to, whatever the clocks say,
 and reveals when a message that someone has read is gone. The latest messages can still be missing without
 notice until someone has read them. Each message also has an `id`, so one that is delivered twice is shown
-once, and the time that is shown is the one that the sender signed.
+once, and the time that the page shows is the one that the sender signed. The plugin Letterbox shows when
+a reporter's message reached the server, because their clock can say anything.
 
 | Purpose | Signed by | Encrypted to |
 |---|---|---|
